@@ -1,0 +1,135 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String       @id @default(cuid())
+  email         String       @unique
+  name          String?
+  avatar        String?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  collections   Collection[]
+  bookmarks     Bookmark[]
+  tags          Tag[]
+}
+
+model Collection {
+  id          String      @id @default(cuid())
+  name        String
+  description String?
+  icon        String?
+  color       String?
+  parentId    String?
+  parent      Collection? @relation("CollectionHierarchy", fields: [parentId], references: [id], onDelete: Cascade)
+  children    Collection[] @relation("CollectionHierarchy")
+  bookmarks   Bookmark[]
+  isPublic    Boolean     @default(false)
+  isFavorite  Boolean     @default(false)
+  sortOrder   Int         @default(0)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+  userId      String?
+  user        User?       @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Bookmark {
+  id             String      @id @default(cuid())
+  url            String
+  title          String?
+  description    String?
+  notes          String?     // Personal notes
+  favicon        String?
+  image          String?     // Preview/screenshot image
+  siteName       String?
+  isFavorite     Boolean     @default(false)
+  isArchived     Boolean     @default(false)
+  isRead         Boolean     @default(false)
+  readLater      Boolean     @default(false)
+  httpStatus     Int?
+  lastChecked    DateTime?
+  collectionId   String?
+  collection     Collection? @relation(fields: [collectionId], references: [id], onDelete: SetNull)
+  tags           BookmarkTag[]
+  highlights     Highlight[]
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+  userId         String?
+  user           User?       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([url])
+  @@index([collectionId])
+  @@index([isFavorite])
+  @@index([isArchived])
+}
+
+model Tag {
+  id        String        @id @default(cuid())
+  name      String        @unique
+  color     String?
+  bookmarks BookmarkTag[]
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+  userId    String?
+  user      User?         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([name])
+}
+
+model BookmarkTag {
+  bookmarkId String
+  tagId      String
+  bookmark   Bookmark  @relation(fields: [bookmarkId], references: [id], onDelete: Cascade)
+  tag        Tag       @relation(fields: [tagId], references: [id], onDelete: Cascade)
+  createdAt  DateTime  @default(now())
+
+  @@id([bookmarkId, tagId])
+  @@index([bookmarkId])
+  @@index([tagId])
+}
+
+model Highlight {
+  id          String    @id @default(cuid())
+  text        String
+  color       String    @default("#FFEB3B")
+  note        String?
+  position     String?   // JSON con información de posición
+  bookmarkId   String
+  bookmark     Bookmark  @relation(fields: [bookmarkId], references: [id], onDelete: Cascade)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([bookmarkId])
+}
+
+model ImportHistory {
+  id            String    @id @default(cuid())
+  fileName      String
+  fileType      String    // html, json, csv
+  source        String?   // chrome, firefox, safari, etc.
+  bookmarksCount Int      @default(0)
+  status        String    @default("pending") // pending, completed, failed
+  error         String?
+  createdAt     DateTime  @default(now())
+}
+
+model Settings {
+  id                    String    @id @default(cuid())
+  defaultCollectionId   String?
+  autoFetchMetadata     Boolean   @default(true)
+  autoCheckLinks        Boolean   @default(false)
+  darkMode              Boolean   @default(false)
+  viewMode              String    @default("grid") // grid, list, compact
+  sortBy                String    @default("createdAt") // createdAt, title, site
+  sortOrder             String    @default("desc") // asc, desc
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+}

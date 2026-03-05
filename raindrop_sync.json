@@ -1,0 +1,92 @@
+[
+  {
+    "url": "https://help.raindrop.io/import",
+    "name": "Import Data ― Raindrop.io Help",
+    "snippet": "Raindrop.io supports importing bookmarks from web browsers and services in various formats ... Simply request an HTML , CSV , or JSON file from service that you ... Missing: sync backup",
+    "host_name": "help.raindrop.io",
+    "rank": 0,
+    "date": "",
+    "favicon": ""
+  },
+  {
+    "url": "https://help.raindrop.io/export",
+    "name": "Export ― Raindrop.io Help",
+    "snippet": "Use our export tool which creates a downloadable HTML , CSV or TXT file note. Consider to create a backup if you need to download all account data. Missing: import sync JSON",
+    "host_name": "help.raindrop.io",
+    "rank": 1,
+    "date": "",
+    "favicon": ""
+  },
+  {
+    "url": "https://raindrop.io",
+    "name": "Raindrop.io — All-in-one bookmark manager",
+    "snippet": "Raindrop.io is the best place to keep all your favorite books, songs, articles or whatever else you come across while browsing. Missing: JSON | Show results with: JSON",
+    "host_name": "raindrop.io",
+    "rank": 2,
+    "date": "",
+    "favicon": ""
+  },
+  {
+    "url": "https://www.ecliptik.com/bookmarking-with-raindrop",
+    "name": "Bookmarking and Creating a Local Internet Archive - ecliptik.com",
+    "snippet": "It can also import bookmarks, archiving them locally and sending them to archive.org. This got me thinking, the Backup feature in Raindrop.io ...",
+    "host_name": "www.ecliptik.com",
+    "rank": 3,
+    "date": "",
+    "favicon": ""
+  },
+  {
+    "url": "https://ifttt.com/explore/clean-bookmarks-raindrop",
+    "name": "Effortless Raindrop.io setup: Clean bookmarks guide - IFTTT",
+    "snippet": "Once exported, open your Raindrop.io dashboard, go to the settings menu, and choose “Import.” Select your file, and your bookmarks will appear ...",
+    "host_name": "ifttt.com",
+    "rank": 4,
+    "date": "",
+    "favicon": ""
+  },
+  {
+    "url": "https://linkarzu.com/posts/macos/raindrop",
+    "name": "Manage Your Bookmarks Across Devices with Raindrop.io + Raycast",
+    "snippet": "If you export your bookmarks on your browser, then import them to Raindrop, and if you have folders in those bookmarks, you can afterwards ...",
+    "host_name": "linkarzu.com",
+    "rank": 5,
+    "date": "",
+    "favicon": ""
+  },
+  {
+    "url": "https://saveforlater.pro/posts/import-bookmarks-pocket-raindrop",
+    "name": "How to Import Bookmarks from Pocket, Raindrop.io, and More",
+    "snippet": "Easily migrate your saved links from Pocket, Raindrop.io, or other bookmark managers into Save for Later using a simple CSV file.",
+    "host_name": "saveforlater.pro",
+    "rank": 6,
+    "date": "",
+    "favicon": ""
+  },
+  {
+    "url": "https://help.raindrop.io/bookmarks",
+    "name": "Bookmarks ― Raindrop.io Help",
+    "snippet": "Raindrop.io makes it easy to save interesting content you find on the web. This page outlines the methods you can use to save any link to your List.",
+    "host_name": "help.raindrop.io",
+    "rank": 7,
+    "date": "",
+    "favicon": ""
+  },
+  {
+    "url": "https://lobehub.com/bg/skills/intellectronica-agent-skills-raindrop-api",
+    "name": "raindrop-api | Skills Marketplace - LobeHub",
+    "snippet": "This skill provides comprehensive instructions for interacting with the Raindrop.io bookmarks service via its REST API using curl and jq.",
+    "host_name": "lobehub.com",
+    "rank": 8,
+    "date": "Feb 26, 2026",
+    "favicon": ""
+  },
+  {
+    "url": "https://www.linkedin.com/pulse/mastering-bookmarks-how-read-data-from-raindrop-tailored-adi-qrxne",
+    "name": "Mastering Bookmarks: How to Read Data From Raindrop for a Tailored",
+    "snippet": "Import from Browser Bookmarks: Raindrop supports importing bookmarks directly from popular web browsers like Google Chrome, Mozilla Firefox ... Missing: sync | Show results with: sync",
+    "host_name": "www.linkedin.com",
+    "rank": 9,
+    "date": "",
+    "favicon": ""
+  }
+]
