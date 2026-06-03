@@ -1,102 +1,234 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest } from 'next/server';
 import { db } from '@/lib/db';
+import { applySessionCookie, getOrCreateSessionUser } from '@/lib/session-auth';
+import { createApiRequestContext, logApiError, logApiInfo, respondJson } from '@/lib/observability';
+import { serializeResourceProperties } from '@/modules/resources/properties';
+import { findOrCreateUserTag } from '@/lib/user-tags';
 
 interface ParsedBookmark {
   url: string;
   title: string;
   description?: string;
+  notes?: string;
   tags?: string[];
   folder?: string;
   addDate?: string;
   icon?: string;
+  siteName?: string;
+  image?: string;
+  resourceType?: string;
+  properties?: Record<string, string>;
+  isFavorite?: boolean;
+  isArchived?: boolean;
+  readLater?: boolean;
 }
 
-// Parse HTML bookmarks file (Netscape Bookmark File Format)
+const ROOT_FOLDER_NAMES = new Set([
+  'root',
+  'roots',
+  'bookmark_bar',
+  'other',
+  'synced',
+  'toolbar',
+  'menu',
+  'mobile',
+  'bookmarks menu',
+  'other bookmarks',
+  'mobile bookmarks',
+]);
+
+function decodeHtmlEntities(text: string): string {
+  return text
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&#x27;/gi, "'")
+    .replace(/&#x2F;/gi, '/')
+    .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, code) => String.fromCharCode(parseInt(code, 16)));
+}
+
+function stripHtml(text: string): string {
+  return decodeHtmlEntities(text.replace(/<[^>]+>/g, '').trim());
+}
+
+function extractAttribute(token: string, attrName: string): string | null {
+  const regex = new RegExp(`${attrName}="([^"]*)"`, 'i');
+  const match = token.match(regex);
+  return match ? decodeHtmlEntities(match[1].trim()) : null;
+}
+
+function normalizeUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  try {
+    const url = new URL(trimmed);
+    url.hash = '';
+
+    if ((url.protocol === 'http:' && url.port === '80') || (url.protocol === 'https:' && url.port === '443')) {
+      url.port = '';
+    }
+
+    if (url.pathname.length > 1) {
+      url.pathname = url.pathname.replace(/\/+$/, '');
+      if (!url.pathname) {
+        url.pathname = '/';
+      }
+    }
+
+    return url.toString();
+  } catch {
+    return trimmed;
+  }
+}
+
 function parseHtmlBookmarks(html: string): ParsedBookmark[] {
   const bookmarks: ParsedBookmark[] = [];
-  const folderRegex = /<DT><H3[^>]*>([^<]+)<\/H3>/gi;
-  const linkRegex = /<DT><A[^>]*HREF="([^"]+)"[^>]*>([^<]+)<\/A>/gi;
+  const tokenRegex =
+    /<DT><H3[^>]*>[\s\S]*?<\/H3>|<DL[^>]*>|<\/DL>|<DT><A[^>]*>[\s\S]*?<\/A>|<DD>[\s\S]*?(?=<DT>|<\/DL>|<DL|$)/gi;
 
-  let currentFolder = 'Uncategorized';
-  const lines = html.split('\n');
+  const folderStack: string[] = [];
+  let pendingFolder: string | null = null;
+  let lastBookmark: ParsedBookmark | null = null;
 
-  for (const line of lines) {
-    // Check for folder
-    const folderMatch = line.match(/<DT><H3[^>]*>([^<]+)<\/H3>/i);
-    if (folderMatch) {
-      currentFolder = folderMatch[1].trim();
+  for (const tokenMatch of html.matchAll(tokenRegex)) {
+    const token = tokenMatch[0];
+    const lowerToken = token.toLowerCase();
+
+    if (lowerToken.startsWith('<dt><h3')) {
+      const folderMatch = token.match(/<h3[^>]*>([\s\S]*?)<\/h3>/i);
+      pendingFolder = folderMatch ? stripHtml(folderMatch[1]) : null;
       continue;
     }
 
-    // Check for link
-    const linkMatch = line.match(/<DT><A[^>]*HREF="([^"]+)"[^>]*>([^<]+)<\/A>/i);
-    if (linkMatch) {
-      const url = linkMatch[1];
-      const title = linkMatch[2].trim();
-
-      // Extract additional attributes
-      const addDateMatch = line.match(/ADD_DATE="([^"]+)"/i);
-      const iconMatch = line.match(/ICON="([^"]+)"/i);
-
-      bookmarks.push({
-        url,
-        title,
-        folder: currentFolder,
-        addDate: addDateMatch ? addDateMatch[1] : undefined,
-        icon: iconMatch ? iconMatch[1] : undefined,
-      });
+    if (lowerToken.startsWith('<dl')) {
+      if (pendingFolder) {
+        folderStack.push(pendingFolder);
+        pendingFolder = null;
+      }
+      continue;
     }
 
-    // Check for folder closing
-    if (line.includes('</DL>')) {
-      currentFolder = 'Uncategorized';
+    if (lowerToken.startsWith('</dl')) {
+      if (pendingFolder) {
+        pendingFolder = null;
+      } else if (folderStack.length > 0) {
+        folderStack.pop();
+      }
+      continue;
+    }
+
+    if (lowerToken.startsWith('<dt><a')) {
+      const href = extractAttribute(token, 'href');
+      if (!href) {
+        continue;
+      }
+
+      const titleMatch = token.match(/<a[^>]*>([\s\S]*?)<\/a>/i);
+      const tagsAttr = extractAttribute(token, 'tags');
+      const bookmark: ParsedBookmark = {
+        url: href,
+        title: stripHtml(titleMatch?.[1] || href),
+        folder: folderStack.length > 0 ? folderStack.join('/') : undefined,
+        addDate: extractAttribute(token, 'add_date') || undefined,
+        icon: extractAttribute(token, 'icon') || undefined,
+        tags: tagsAttr
+          ? tagsAttr
+              .split(',')
+              .map((tag) => tag.trim().toLowerCase())
+              .filter(Boolean)
+          : undefined,
+      };
+      bookmarks.push(bookmark);
+      lastBookmark = bookmark;
+      continue;
+    }
+
+    if (lowerToken.startsWith('<dd>') && lastBookmark) {
+      lastBookmark.description = stripHtml(token.replace(/^<dd>/i, ''));
     }
   }
 
-  return bookmarks;
+  return bookmarks.filter((bookmark) => bookmark.url);
 }
 
-// Parse JSON bookmarks file
 function parseJsonBookmarks(json: string): ParsedBookmark[] {
   try {
     const data = JSON.parse(json);
     const bookmarks: ParsedBookmark[] = [];
 
-    if (Array.isArray(data)) {
-      for (const item of data) {
-        if (item.url) {
-          bookmarks.push({
-            url: item.url,
-            title: item.title || item.url,
-            description: item.description || item.notes,
-            tags: item.tags || [],
-            folder: item.folder || item.collection,
-          });
-        }
-      }
-    } else if (data.roots || data.bookmarks) {
-      // Chrome/Edge format
-      const parseNode = (node: any, folder = 'Uncategorized') => {
-        if (node.type === 'url' && node.url) {
-          bookmarks.push({
-            url: node.url,
-            title: node.name || node.url,
-            folder,
-          });
-        }
-        if (node.children) {
-          for (const child of node.children) {
-            parseNode(child, node.type === 'folder' ? node.name : folder);
-          }
-        }
-      };
+    const parseNode = (node: any, path: string[] = []) => {
+      if (!node) return;
 
-      const root = data.roots || data;
-      for (const key of Object.keys(root)) {
-        if (root[key] && typeof root[key] === 'object') {
-          parseNode(root[key]);
-        }
+      if (Array.isArray(node)) {
+        node.forEach((child) => parseNode(child, path));
+        return;
       }
+
+      if (typeof node !== 'object') {
+        return;
+      }
+
+      const rawUrl = typeof node.url === 'string' ? node.url : typeof node.uri === 'string' ? node.uri : null;
+      const isRealUrl = rawUrl && !rawUrl.startsWith('place:') && !rawUrl.startsWith('javascript:');
+
+      if (isRealUrl) {
+        const rawTags = Array.isArray(node.tags)
+          ? node.tags
+          : typeof node.tags === 'string'
+            ? node.tags.split(/[;,]/)
+            : [];
+
+        bookmarks.push({
+          url: rawUrl,
+          title: node.title || node.name || rawUrl,
+          description: node.description || node.note || node.notes || undefined,
+          notes: node.notes || node.note || undefined,
+          tags: rawTags
+            .map((tag: string) => String(tag).trim().toLowerCase())
+            .filter(Boolean),
+          folder: path.length > 0 ? path.join('/') : undefined,
+          icon: node.icon || node.favicon || undefined,
+          siteName: node.siteName || undefined,
+          image: node.image || node.previewImage || undefined,
+          resourceType: typeof node.resourceType === 'string' ? node.resourceType : undefined,
+          properties: node.properties && typeof node.properties === 'object' ? node.properties : undefined,
+          isFavorite: Boolean(node.isFavorite),
+          isArchived: Boolean(node.isArchived),
+          readLater: Boolean(node.readLater),
+        });
+      }
+
+      const children =
+        (Array.isArray(node.children) && node.children) ||
+        (Array.isArray(node.items) && node.items) ||
+        (Array.isArray(node.bookmarks) && node.bookmarks) ||
+        (Array.isArray(node.nodes) && node.nodes) ||
+        null;
+
+      if (!children) {
+        return;
+      }
+
+      const folderName = String(node.name || node.title || '').trim();
+      const shouldIncludeFolder =
+        !!folderName &&
+        !ROOT_FOLDER_NAMES.has(folderName.toLowerCase()) &&
+        !(isRealUrl && children.length > 0);
+
+      const nextPath = shouldIncludeFolder ? [...path, folderName] : path;
+      children.forEach((child) => parseNode(child, nextPath));
+    };
+
+    if (Array.isArray(data)) {
+      parseNode(data, []);
+    } else if (Array.isArray(data.items)) {
+      parseNode(data.items, []);
+    } else if (data.roots && typeof data.roots === 'object') {
+      Object.values(data.roots).forEach((root) => parseNode(root, []));
+    } else {
+      parseNode(data, []);
     }
 
     return bookmarks;
@@ -105,174 +237,327 @@ function parseJsonBookmarks(json: string): ParsedBookmark[] {
   }
 }
 
-// Parse CSV bookmarks file
-function parseCsvBookmarks(csv: string): ParsedBookmark[] {
-  const bookmarks: ParsedBookmark[] = [];
-  const lines = csv.split('\n');
+function parseCsvRows(csv: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = '';
+  let inQuotes = false;
 
-  if (lines.length < 2) return bookmarks;
+  const pushCell = () => {
+    row.push(cell.trim());
+    cell = '';
+  };
 
-  // Parse header
-  const header = lines[0].split(',').map((h) => h.trim().toLowerCase().replace(/"/g, ''));
-  const urlIndex = header.findIndex((h) => h === 'url' || h === 'link' || h === 'href');
-  const titleIndex = header.findIndex((h) => h === 'title' || h === 'name');
-  const descIndex = header.findIndex((h) => h === 'description' || h === 'desc' || h === 'notes');
-  const tagsIndex = header.findIndex((h) => h === 'tags' || h === 'labels');
-  const folderIndex = header.findIndex((h) => h === 'folder' || h === 'collection');
-
-  if (urlIndex === -1) return bookmarks;
-
-  for (let i = 1; i < lines.length; i++) {
-    const values = lines[i].split(',').map((v) => v.trim().replace(/^"|"$/g, ''));
-    if (values[urlIndex]) {
-      bookmarks.push({
-        url: values[urlIndex],
-        title: titleIndex >= 0 ? values[titleIndex] : values[urlIndex],
-        description: descIndex >= 0 ? values[descIndex] : undefined,
-        tags: tagsIndex >= 0 ? values[tagsIndex]?.split(';').map((t) => t.trim()) : undefined,
-        folder: folderIndex >= 0 ? values[folderIndex] : undefined,
-      });
+  const pushRow = () => {
+    if (row.length > 1 || row[0]) {
+      rows.push(row.map((value) => value.replace(/^"|"$/g, '').replace(/""/g, '"').trim()));
     }
+    row = [];
+  };
+
+  for (let i = 0; i < csv.length; i++) {
+    const char = csv[i];
+    const next = csv[i + 1];
+
+    if (char === '"') {
+      if (inQuotes && next === '"') {
+        cell += '"';
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
+      continue;
+    }
+
+    if (char === ',' && !inQuotes) {
+      pushCell();
+      continue;
+    }
+
+    if ((char === '\n' || char === '\r') && !inQuotes) {
+      if (char === '\r' && next === '\n') {
+        i++;
+      }
+      pushCell();
+      pushRow();
+      continue;
+    }
+
+    cell += char;
+  }
+
+  if (cell || row.length > 0) {
+    pushCell();
+    pushRow();
+  }
+
+  return rows;
+}
+
+function parseCsvBookmarks(csv: string): ParsedBookmark[] {
+  const rows = parseCsvRows(csv);
+  if (rows.length < 2) {
+    return [];
+  }
+
+  const header = rows[0].map((column) => column.toLowerCase().trim());
+  const urlIndex = header.findIndex((value) => ['url', 'link', 'href'].includes(value));
+  const titleIndex = header.findIndex((value) => ['title', 'name'].includes(value));
+  const descIndex = header.findIndex((value) => ['description', 'desc', 'notes', 'note'].includes(value));
+  const tagsIndex = header.findIndex((value) => ['tags', 'labels'].includes(value));
+  const folderIndex = header.findIndex((value) => ['folder', 'collection', 'group'].includes(value));
+  const resourceTypeIndex = header.findIndex((value) => ['resource type', 'resource_type', 'type'].includes(value));
+  const siteIndex = header.findIndex((value) => ['site', 'site name', 'site_name', 'domain'].includes(value));
+  const favoriteIndex = header.findIndex((value) => ['favorite', 'isfavorite', 'is favorite'].includes(value));
+  const archivedIndex = header.findIndex((value) => ['archived', 'isarchived', 'is archived'].includes(value));
+  const readLaterIndex = header.findIndex((value) => ['read later', 'read_later', 'readlater'].includes(value));
+
+  if (urlIndex === -1) {
+    return [];
+  }
+
+  const bookmarks: ParsedBookmark[] = [];
+  for (const row of rows.slice(1)) {
+    const rawUrl = row[urlIndex];
+    if (!rawUrl) {
+      continue;
+    }
+
+    const tags = tagsIndex >= 0
+      ? (row[tagsIndex] || '')
+          .split(/[;,]/)
+          .map((tag) => tag.trim().toLowerCase())
+          .filter(Boolean)
+      : undefined;
+
+    bookmarks.push({
+      url: rawUrl,
+      title: (titleIndex >= 0 ? row[titleIndex] : '') || rawUrl,
+      description: descIndex >= 0 ? row[descIndex] || undefined : undefined,
+      notes: descIndex >= 0 && header[descIndex] !== 'description' && header[descIndex] !== 'desc' ? row[descIndex] || undefined : undefined,
+      tags,
+      folder: folderIndex >= 0 ? row[folderIndex] || undefined : undefined,
+      resourceType: resourceTypeIndex >= 0 ? row[resourceTypeIndex] || undefined : undefined,
+      siteName: siteIndex >= 0 ? row[siteIndex] || undefined : undefined,
+      isFavorite: favoriteIndex >= 0 ? /^yes|true|1$/i.test(row[favoriteIndex] || '') : undefined,
+      isArchived: archivedIndex >= 0 ? /^yes|true|1$/i.test(row[archivedIndex] || '') : undefined,
+      readLater: readLaterIndex >= 0 ? /^yes|true|1$/i.test(row[readLaterIndex] || '') : undefined,
+    });
   }
 
   return bookmarks;
 }
 
+async function ensureCollectionPath(
+  folderPath: string,
+  source: string,
+  cache: Map<string, string>,
+  userId: string
+): Promise<string | null> {
+  const segments = folderPath
+    .split('/')
+    .map((segment) => segment.trim())
+    .filter(Boolean);
+
+  if (segments.length === 0) {
+    return null;
+  }
+
+  let parentId: string | null = null;
+  let currentPath = '';
+
+  for (const segment of segments) {
+    currentPath = currentPath ? `${currentPath}/${segment}` : segment;
+
+    if (cache.has(currentPath)) {
+      parentId = cache.get(currentPath)!;
+      continue;
+    }
+
+    const existing = await db.collection.findFirst({
+      where: { name: segment, parentId, userId },
+    });
+
+    const collection =
+      existing ||
+      (await db.collection.create({
+        data: {
+          name: segment,
+          description: `Imported from ${source}`,
+          parentId,
+          userId,
+        },
+      }));
+
+    cache.set(currentPath, collection.id);
+    parentId = collection.id;
+  }
+
+  return parentId;
+}
+
 // POST /api/import - Import bookmarks
 export async function POST(request: NextRequest) {
+  const ctx = createApiRequestContext(request, '/api/import');
   try {
+    const { user, sessionToken } = await getOrCreateSessionUser(request);
     const formData = await request.formData();
     const file = formData.get('file') as File;
-    const source = formData.get('source') as string || 'unknown';
+    const source = (formData.get('source') as string) || 'unknown';
     const createCollections = formData.get('createCollections') === 'true';
 
     if (!file) {
-      return NextResponse.json(
+      const response = respondJson(
+        ctx,
         { success: false, error: 'File is required' },
         { status: 400 }
       );
+      applySessionCookie(response, sessionToken);
+      return response;
     }
 
     const content = await file.text();
     const fileName = file.name.toLowerCase();
-    let bookmarks: ParsedBookmark[] = [];
+    let parsedBookmarks: ParsedBookmark[] = [];
 
-    // Parse based on file type
     if (fileName.endsWith('.html') || fileName.endsWith('.htm')) {
-      bookmarks = parseHtmlBookmarks(content);
+      parsedBookmarks = parseHtmlBookmarks(content);
     } else if (fileName.endsWith('.json')) {
-      bookmarks = parseJsonBookmarks(content);
+      parsedBookmarks = parseJsonBookmarks(content);
     } else if (fileName.endsWith('.csv')) {
-      bookmarks = parseCsvBookmarks(content);
+      parsedBookmarks = parseCsvBookmarks(content);
     } else {
-      return NextResponse.json(
+      const response = respondJson(
+        ctx,
         { success: false, error: 'Unsupported file format. Use HTML, JSON, or CSV.' },
         { status: 400 }
       );
+      applySessionCookie(response, sessionToken);
+      return response;
     }
 
-    if (bookmarks.length === 0) {
-      return NextResponse.json(
+    const normalizedParsed = parsedBookmarks
+      .map((bookmark) => ({
+        ...bookmark,
+        url: normalizeUrl(bookmark.url),
+        title: bookmark.title?.trim() || bookmark.url,
+        description: bookmark.description?.trim() || undefined,
+        notes: bookmark.notes?.trim() || undefined,
+        folder: bookmark.folder?.trim() || undefined,
+        siteName: bookmark.siteName?.trim() || undefined,
+        image: bookmark.image?.trim() || undefined,
+        resourceType: bookmark.resourceType?.trim() || undefined,
+        properties: bookmark.properties || undefined,
+      }))
+      .filter((bookmark) => bookmark.url);
+
+    if (normalizedParsed.length === 0) {
+      await db.importHistory.create({
+        data: {
+          fileName: file.name,
+          fileType: fileName.split('.').pop() as 'html' | 'json' | 'csv',
+          source,
+          bookmarksCount: 0,
+          status: 'failed',
+          error: 'No bookmarks found in file',
+        },
+      });
+
+      const response = respondJson(
+        ctx,
         { success: false, error: 'No bookmarks found in file' },
         { status: 400 }
       );
+      applySessionCookie(response, sessionToken);
+      return response;
     }
 
-    // Create collections from folders
-    const collectionMap = new Map<string, string>();
+    const existingUrls = await db.resource.findMany({
+      where: { userId: user.id },
+      select: { url: true },
+    });
+    const existingNormalizedSet = new Set(existingUrls.map((bookmark) => normalizeUrl(bookmark.url)));
 
-    if (createCollections) {
-      const folders = [...new Set(bookmarks.map((b) => b.folder).filter(Boolean))];
-
-      for (const folder of folders) {
-        if (folder && !collectionMap.has(folder)) {
-          const collection = await db.collection.create({
-            data: {
-              name: folder,
-              description: `Imported from ${source}`,
-            },
-          });
-          collectionMap.set(folder, collection.id);
-        }
-      }
-    }
-
-    // Import bookmarks
+    const collectionCache = new Map<string, string>();
     let imported = 0;
     let skipped = 0;
     const errors: string[] = [];
 
-    for (const bookmark of bookmarks) {
+    for (const bookmark of normalizedParsed) {
       try {
-        // Check if URL already exists
-        const existing = await db.bookmark.findFirst({
-          where: { url: bookmark.url },
-        });
-
-        if (existing) {
+        if (existingNormalizedSet.has(bookmark.url)) {
           skipped++;
           continue;
         }
 
-        // Create or find tags
+        let collectionId: string | null = null;
+        if (createCollections && bookmark.folder) {
+          collectionId = await ensureCollectionPath(bookmark.folder, source, collectionCache, user.id);
+        }
+
         const tagConnections: { tagId: string }[] = [];
         if (bookmark.tags?.length) {
           for (const tagName of bookmark.tags) {
-            const tag = await db.tag.upsert({
-              where: { name: tagName },
-              create: { name: tagName },
-              update: {},
-            });
+            const tag = await findOrCreateUserTag(tagName, user.id);
             tagConnections.push({ tagId: tag.id });
           }
         }
 
-        // Create bookmark
-        await db.bookmark.create({
+        await db.resource.create({
           data: {
             url: bookmark.url,
             title: bookmark.title || null,
             description: bookmark.description || null,
+            notes: bookmark.notes || null,
             favicon: bookmark.icon || null,
-            collectionId: bookmark.folder ? collectionMap.get(bookmark.folder) : null,
+            siteName: bookmark.siteName || null,
+            image: bookmark.image || null,
+            resourceType: bookmark.resourceType || 'link',
+            properties: serializeResourceProperties(bookmark.properties),
+            isFavorite: bookmark.isFavorite || false,
+            isArchived: bookmark.isArchived || false,
+            readLater: bookmark.readLater || false,
+            collectionId,
+            userId: user.id,
             tags: {
               create: tagConnections,
             },
           },
         });
 
+        existingNormalizedSet.add(bookmark.url);
         imported++;
-      } catch (error) {
+      } catch {
         errors.push(`Failed to import: ${bookmark.url}`);
       }
     }
 
-    // Record import history
     await db.importHistory.create({
       data: {
         fileName: file.name,
         fileType: fileName.split('.').pop() as 'html' | 'json' | 'csv',
         source,
         bookmarksCount: imported,
-        status: 'completed',
+        status: errors.length > 0 && imported === 0 ? 'failed' : 'completed',
+        error: errors.length > 0 ? errors.slice(0, 5).join('; ') : null,
       },
     });
 
-    return NextResponse.json({
+    const response = respondJson(ctx, {
       success: true,
       data: {
         imported,
         skipped,
-        total: bookmarks.length,
+        total: normalizedParsed.length,
         errors: errors.slice(0, 10),
       },
       message: `Successfully imported ${imported} bookmarks`,
     });
+    applySessionCookie(response, sessionToken);
+    logApiInfo(ctx, 'import.success', { imported, skipped, total: normalizedParsed.length, userId: user.id });
+    return response;
   } catch (error) {
-    console.error('Error importing bookmarks:', error);
-    return NextResponse.json(
-      { success: false, error: 'Failed to import bookmarks' },
-      { status: 500 }
-    );
+    logApiError(ctx, 'import.failed', error);
+    return respondJson(ctx, { success: false, error: 'Failed to import bookmarks' }, { status: 500 });
   }
 }

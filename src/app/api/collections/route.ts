@@ -1,21 +1,25 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
-import { Prisma } from '@prisma/client';
+import { applySessionCookie, getOrCreateSessionUser } from '@/lib/session-auth';
+import { createApiRequestContext, logApiError, logApiInfo, respondJson } from '@/lib/observability';
 
 // GET /api/collections - List all collections
 export async function GET(request: NextRequest) {
+  const ctx = createApiRequestContext(request, '/api/collections');
   try {
+    const { user, sessionToken } = await getOrCreateSessionUser(request);
     const searchParams = request.nextUrl.searchParams;
     const includeBookmarks = searchParams.get('includeBookmarks') === 'true';
 
     const collections = await db.collection.findMany({
+      where: { userId: user.id },
       include: {
         children: true,
         _count: {
-          select: { bookmarks: true },
+          select: { resources: true },
         },
         ...(includeBookmarks && {
-          bookmarks: {
+          resources: {
             include: {
               tags: {
                 include: {
@@ -30,25 +34,29 @@ export async function GET(request: NextRequest) {
     });
 
     // Transform to include bookmark count
-    const transformed = collections.map((collection) => ({
+    const transformed = collections.map((collection: any) => ({
       ...collection,
-      bookmarkCount: collection._count.bookmarks,
+      bookmarkCount: collection._count.resources,
       _count: undefined,
       ...(includeBookmarks && {
-        bookmarks: collection.bookmarks?.map((bookmark) => ({
+        bookmarks: collection.resources?.map((bookmark: any) => ({
           ...bookmark,
-          tags: bookmark.tags.map((bt) => bt.tag),
+          tags: bookmark.tags.map((bt: any) => bt.tag),
         })),
       }),
     }));
 
-    return NextResponse.json({
+    const response = respondJson(ctx, {
       success: true,
       data: transformed,
     });
+    applySessionCookie(response, sessionToken);
+    logApiInfo(ctx, 'collections.list.success', { total: transformed.length });
+    return response;
   } catch (error) {
-    console.error('Error fetching collections:', error);
-    return NextResponse.json(
+    logApiError(ctx, 'collections.list.failed', error);
+    return respondJson(
+      ctx,
       { success: false, error: 'Failed to fetch collections' },
       { status: 500 }
     );
@@ -57,12 +65,15 @@ export async function GET(request: NextRequest) {
 
 // POST /api/collections - Create a new collection
 export async function POST(request: NextRequest) {
+  const ctx = createApiRequestContext(request, '/api/collections');
   try {
+    const { user, sessionToken } = await getOrCreateSessionUser(request);
     const body = await request.json();
     const { name, description, icon, color, parentId, isPublic } = body;
 
     if (!name) {
-      return NextResponse.json(
+      return respondJson(
+        ctx,
         { success: false, error: 'Collection name is required' },
         { status: 400 }
       );
@@ -70,7 +81,7 @@ export async function POST(request: NextRequest) {
 
     // Get the max sort order for siblings
     const maxSortOrder = await db.collection.aggregate({
-      where: { parentId: parentId || null },
+      where: { parentId: parentId || null, userId: user.id },
       _max: { sortOrder: true },
     });
 
@@ -83,6 +94,7 @@ export async function POST(request: NextRequest) {
         parentId: parentId || null,
         isPublic: isPublic || false,
         sortOrder: (maxSortOrder._max.sortOrder || 0) + 1,
+        userId: user.id,
       },
       include: {
         parent: true,
@@ -90,14 +102,18 @@ export async function POST(request: NextRequest) {
       },
     });
 
-    return NextResponse.json({
+    const response = respondJson(ctx, {
       success: true,
       data: collection,
       message: 'Collection created successfully',
     });
+    applySessionCookie(response, sessionToken);
+    logApiInfo(ctx, 'collections.create.success', { collectionId: collection.id });
+    return response;
   } catch (error) {
-    console.error('Error creating collection:', error);
-    return NextResponse.json(
+    logApiError(ctx, 'collections.create.failed', error);
+    return respondJson(
+      ctx,
       { success: false, error: 'Failed to create collection' },
       { status: 500 }
     );
@@ -106,15 +122,26 @@ export async function POST(request: NextRequest) {
 
 // PUT /api/collections - Update a collection
 export async function PUT(request: NextRequest) {
+  const ctx = createApiRequestContext(request, '/api/collections');
   try {
+    const { user, sessionToken } = await getOrCreateSessionUser(request);
     const body = await request.json();
     const { id, ...data } = body;
 
     if (!id) {
-      return NextResponse.json(
+      return respondJson(
+        ctx,
         { success: false, error: 'Collection ID is required' },
         { status: 400 }
       );
+    }
+
+    const owned = await db.collection.findFirst({
+      where: { id, userId: user.id },
+      select: { id: true },
+    });
+    if (!owned) {
+      return respondJson(ctx, { success: false, error: 'Collection not found' }, { status: 404 });
     }
 
     const collection = await db.collection.update({
@@ -129,14 +156,18 @@ export async function PUT(request: NextRequest) {
       },
     });
 
-    return NextResponse.json({
+    const response = respondJson(ctx, {
       success: true,
       data: collection,
       message: 'Collection updated successfully',
     });
+    applySessionCookie(response, sessionToken);
+    logApiInfo(ctx, 'collections.update.success', { collectionId: id });
+    return response;
   } catch (error) {
-    console.error('Error updating collection:', error);
-    return NextResponse.json(
+    logApiError(ctx, 'collections.update.failed', error);
+    return respondJson(
+      ctx,
       { success: false, error: 'Failed to update collection' },
       { status: 500 }
     );
@@ -145,22 +176,33 @@ export async function PUT(request: NextRequest) {
 
 // DELETE /api/collections - Delete a collection
 export async function DELETE(request: NextRequest) {
+  const ctx = createApiRequestContext(request, '/api/collections');
   try {
+    const { user, sessionToken } = await getOrCreateSessionUser(request);
     const searchParams = request.nextUrl.searchParams;
     const id = searchParams.get('id');
     const deleteBookmarks = searchParams.get('deleteBookmarks') === 'true';
 
     if (!id) {
-      return NextResponse.json(
+      return respondJson(
+        ctx,
         { success: false, error: 'Collection ID is required' },
         { status: 400 }
       );
     }
 
+    const owned = await db.collection.findFirst({
+      where: { id, userId: user.id },
+      select: { id: true },
+    });
+    if (!owned) {
+      return respondJson(ctx, { success: false, error: 'Collection not found' }, { status: 404 });
+    }
+
     if (deleteBookmarks) {
       // Delete all bookmarks in the collection
-      const bookmarks = await db.bookmark.findMany({
-        where: { collectionId: id },
+      const bookmarks = await db.resource.findMany({
+        where: { collectionId: id, userId: user.id },
         select: { id: true },
       });
 
@@ -168,25 +210,25 @@ export async function DELETE(request: NextRequest) {
         await db.highlight.deleteMany({
           where: { bookmarkId: bookmark.id },
         });
-        await db.bookmarkTag.deleteMany({
+        await db.resourceTag.deleteMany({
           where: { bookmarkId: bookmark.id },
         });
       }
 
-      await db.bookmark.deleteMany({
-        where: { collectionId: id },
+      await db.resource.deleteMany({
+        where: { collectionId: id, userId: user.id },
       });
     } else {
       // Move bookmarks to uncategorized (set collectionId to null)
-      await db.bookmark.updateMany({
-        where: { collectionId: id },
+      await db.resource.updateMany({
+        where: { collectionId: id, userId: user.id },
         data: { collectionId: null },
       });
     }
 
     // Delete child collections
     await db.collection.deleteMany({
-      where: { parentId: id },
+      where: { parentId: id, userId: user.id },
     });
 
     // Delete the collection
@@ -194,13 +236,17 @@ export async function DELETE(request: NextRequest) {
       where: { id },
     });
 
-    return NextResponse.json({
+    const response = respondJson(ctx, {
       success: true,
       message: 'Collection deleted successfully',
     });
+    applySessionCookie(response, sessionToken);
+    logApiInfo(ctx, 'collections.delete.success', { collectionId: id, deleteBookmarks });
+    return response;
   } catch (error) {
-    console.error('Error deleting collection:', error);
-    return NextResponse.json(
+    logApiError(ctx, 'collections.delete.failed', error);
+    return respondJson(
+      ctx,
       { success: false, error: 'Failed to delete collection' },
       { status: 500 }
     );

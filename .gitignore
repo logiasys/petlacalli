@@ -49,3 +49,10 @@ prompt
 server.log
 # Skills directory
 /skills/
+.codex/
+.github/skills/
+test-results/
+public/downloads/*.zip
+prisma/db/*.db
+impole
+import

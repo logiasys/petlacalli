@@ -1,9 +1,29 @@
-export interface Bookmark {
+export type ResourceKind =
+  | 'link'
+  | 'article'
+  | 'video'
+  | 'document'
+  | 'image'
+  | 'audio'
+  | 'code'
+  | 'social'
+  | 'tool'
+  | 'note'
+  | 'space'
+  | 'repo'
+  | 'dataset'
+  | 'person'
+  | 'secret';
+
+export type ResourceProperties = Record<string, string>;
+
+export interface Resource {
   id: string;
   url: string;
   title: string | null;
   description: string | null;
   notes: string | null;
+  properties?: ResourceProperties | null;
   favicon: string | null;
   image: string | null;
   siteName: string | null;
@@ -11,12 +31,59 @@ export interface Bookmark {
   isArchived: boolean;
   isRead: boolean;
   readLater: boolean;
+  resourceType: ResourceKind | null;
   httpStatus: number | null;
   lastChecked: Date | null;
   collectionId: string | null;
   collection?: Collection | null;
   tags: Tag[];
   highlights: Highlight[];
+  spaceItems?: SpaceItem[];
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export type Bookmark = Resource;
+export type ResourceInput = BookmarkInput;
+export type ResourceMetadata = BookmarkMetadata;
+export type ResourceExport = BookmarkExport;
+
+export interface Space {
+  id: string;
+  name: string;
+  description: string | null;
+  graph: string | null;
+  color: string | null;
+  sortOrder: number;
+  itemCount?: number;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface SpaceGraphEdge {
+  id: string;
+  source: string;
+  target: string;
+  kind: 'relation' | 'hierarchy';
+  label?: string | null;
+}
+
+export interface SpaceGraph {
+  edges: SpaceGraphEdge[];
+}
+
+export interface SpaceItem {
+  id: string;
+  spaceId: string;
+  bookmarkId: string | null;
+  kind: 'bookmark' | 'note' | 'sketch' | 'text';
+  content: string | null;
+  color: string | null;
+  x: number;
+  y: number;
+  width: number | null;
+  height: number | null;
+  bookmark?: Resource | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -27,10 +94,13 @@ export interface Collection {
   description: string | null;
   icon: string | null;
   color: string | null;
+  bookmarkCount?: number;
+  resourceCount?: number;
   parentId: string | null;
   parent?: Collection | null;
   children?: Collection[];
   bookmarks?: Bookmark[];
+  resources?: Resource[];
   isPublic: boolean;
   isFavorite: boolean;
   sortOrder: number;
@@ -86,10 +156,12 @@ export interface BookmarkInput {
   title?: string;
   description?: string;
   notes?: string;
+  properties?: ResourceProperties;
   collectionId?: string;
   tags?: string[];
   isFavorite?: boolean;
   readLater?: boolean;
+  resourceType?: ResourceKind;
 }
 
 export interface CollectionInput {
@@ -136,6 +208,18 @@ export interface ApiResponse<T> {
   data?: T;
   error?: string;
   message?: string;
+}
+
+export interface BookmarkMetadata {
+  url: string;
+  title: string | null;
+  description: string | null;
+  image: string | null;
+  favicon: string | null;
+  siteName: string | null;
+  resourceType: ResourceKind;
+  keywords: string[];
+  properties?: ResourceProperties | null;
 }
 
 export interface PaginatedResponse<T> {

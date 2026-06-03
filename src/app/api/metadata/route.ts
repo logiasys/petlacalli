@@ -1,4 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
+import type { ResourceKind, ResourceProperties } from '@/types';
+import { inferResourceHeuristic } from '@/modules/resources/enrichment';
+import { inferResourceProperties } from '@/modules/resources/properties';
 
 interface MetadataResult {
   url: string;
@@ -7,6 +10,34 @@ interface MetadataResult {
   image: string | null;
   favicon: string | null;
   siteName: string | null;
+  resourceType: ResourceKind;
+  keywords: string[];
+  properties: ResourceProperties | null;
+}
+
+function detectResourceType(url: string): ResourceKind {
+  try {
+    const parsedUrl = new URL(url);
+    const hostname = parsedUrl.hostname.replace('www.', '');
+    const pathname = parsedUrl.pathname.toLowerCase();
+
+    if (parsedUrl.protocol === 'secret:' || parsedUrl.protocol === 'vault:' || hostname.includes('vault')) return 'secret';
+
+    if (['youtube.com', 'youtu.be', 'vimeo.com', 'twitch.tv', 'dailymotion.com', 'tiktok.com'].some(d => hostname.includes(d))) return 'video';
+    if (['twitter.com', 'x.com', 'facebook.com', 'instagram.com', 'linkedin.com', 'reddit.com', 'threads.net'].some(d => hostname.includes(d))) return 'social';
+    if (['github.com', 'gitlab.com', 'bitbucket.org'].some(d => hostname.includes(d))) return 'repo';
+    if (['codepen.io', 'codesandbox.io', 'stackblitz.com', 'replit.com', 'npmjs.com'].some(d => hostname.includes(d))) return 'code';
+    if (pathname.match(/\.(pdf|doc|docx|ppt|pptx|xls|xlsx|odt|ods|odp)$/)) return 'document';
+    if (pathname.match(/\.(jpg|jpeg|png|gif|svg|webp|bmp)$/)) return 'image';
+    if (['spotify.com', 'soundcloud.com', 'podcasts.apple.com', 'music.apple.com'].some(d => hostname.includes(d)) || pathname.match(/\.(mp3|wav|ogg|flac)$/)) return 'audio';
+    if (['medium.com', 'dev.to', 'hashnode.dev', 'substack.com', 'wordpress.com', 'blogger.com'].some(d => hostname.includes(d))) return 'article';
+    if (['figma.com', 'notion.so', 'miro.com', 'canva.com', 'airtable.com', 'trello.com'].some(d => hostname.includes(d))) return 'tool';
+    if (pathname.match(/\/(blog|article|post|news|story)\//i)) return 'article';
+
+    return 'link';
+  } catch {
+    return 'link';
+  }
 }
 
 async function fetchMetadata(url: string): Promise<MetadataResult> {
@@ -17,6 +48,9 @@ async function fetchMetadata(url: string): Promise<MetadataResult> {
     image: null,
     favicon: null,
     siteName: null,
+    resourceType: detectResourceType(url),
+    keywords: [],
+    properties: null,
   };
 
   try {
@@ -119,6 +153,35 @@ async function fetchMetadata(url: string): Promise<MetadataResult> {
       result.siteName = urlObj.hostname.replace('www.', '');
     }
 
+    // Extract og:type to refine resourceType
+    const ogTypeMatch = html.match(/<meta[^>]*property=["']og:type["'][^>]*content=["']([^"']+)["']/i);
+    if (ogTypeMatch && result.resourceType === 'link') {
+      const ogType = ogTypeMatch[1].toLowerCase();
+      if (ogType.includes('article') || ogType.includes('blog')) result.resourceType = 'article';
+      else if (ogType.includes('video')) result.resourceType = 'video';
+      else if (ogType.includes('music') || ogType.includes('audio')) result.resourceType = 'audio';
+      else if (ogType.includes('product')) result.resourceType = 'tool';
+    }
+
+    // Extract keywords
+    const keywordsMatch = html.match(/<meta[^>]*name=["']keywords["'][^>]*content=["']([^"']+)["']/i);
+    if (keywordsMatch) {
+      result.keywords = keywordsMatch[1].split(',').map(k => k.trim().toLowerCase()).filter(k => k.length > 1).slice(0, 20);
+    }
+
+    const heuristic = inferResourceHeuristic(url, result.title, result.description);
+    if (result.resourceType === 'link') {
+      result.resourceType = heuristic.resourceType;
+    }
+    if (!result.siteName) {
+      result.siteName = heuristic.siteName;
+    }
+    if (heuristic.suggestedTags.length > 0) {
+      result.keywords = Array.from(new Set([...result.keywords, ...heuristic.suggestedTags])).slice(0, 20);
+    }
+
+    result.properties = inferResourceProperties(result.resourceType, url, result.title, result.description);
+
     return result;
   } catch (error) {
     console.error('Error fetching metadata:', error);
@@ -157,6 +220,41 @@ export async function POST(request: NextRequest) {
     });
   } catch (error) {
     console.error('Error in metadata API:', error);
+    return NextResponse.json(
+      { success: false, error: 'Failed to fetch metadata' },
+      { status: 500 }
+    );
+  }
+}
+
+export async function GET(request: NextRequest) {
+  try {
+    const url = request.nextUrl.searchParams.get('url');
+
+    if (!url) {
+      return NextResponse.json(
+        { success: false, error: 'URL is required' },
+        { status: 400 }
+      );
+    }
+
+    try {
+      new URL(url);
+    } catch {
+      return NextResponse.json(
+        { success: false, error: 'Invalid URL' },
+        { status: 400 }
+      );
+    }
+
+    const metadata = await fetchMetadata(url);
+
+    return NextResponse.json({
+      success: true,
+      data: metadata,
+    });
+  } catch (error) {
+    console.error('Error in metadata GET API:', error);
     return NextResponse.json(
       { success: false, error: 'Failed to fetch metadata' },
       { status: 500 }

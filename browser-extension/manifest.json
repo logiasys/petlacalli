@@ -1,0 +1,28 @@
+{
+  "manifest_version": 3,
+  "name": "Petlacalli Quick Save",
+  "version": "0.2.0",
+  "description": "Guarda la pestana actual en Petlacalli y abre tu biblioteca.",
+  "permissions": ["activeTab", "storage", "tabs", "tabCapture", "sidePanel", "contextMenus"],
+  "host_permissions": ["http://*/*", "https://*/*"],
+  "side_panel": {
+    "default_path": "capture.html"
+  },
+  "commands": {
+    "_execute_action": {
+      "suggested_key": {
+        "default": "Alt+Shift+P",
+        "mac": "Alt+Shift+P"
+      },
+      "description": "Abrir Petlacalli Quick Save"
+    }
+  },
+  "action": {
+    "default_title": "Guardar en Petlacalli",
+    "default_popup": "capture.html"
+  },
+  "options_page": "options.html",
+  "background": {
+    "service_worker": "background.js"
+  }
+}

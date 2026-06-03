@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Petlacalli Capture</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="shell">
+      <div class="card">
+        <div class="headline">
+          <div>
+            <h1>Captura rápida</h1>
+            <p>Una sola interfaz para popup y side panel.</p>
+          </div>
+          <div class="pill">Unified</div>
+        </div>
+
+        <div class="tabbar">
+          <button id="captureTab" class="tab active" type="button">Captura</button>
+          <button id="advancedTab" class="tab" type="button">Avanzado</button>
+          <button id="settingsTab" class="tab" type="button">Config</button>
+        </div>
+
+        <section id="capturePanel" class="panel active">
+          <div class="field">
+            <label for="resourceTitle">Título</label>
+            <input id="resourceTitle" type="text" />
+          </div>
+          <div class="field">
+            <label for="resourceUrl">URL</label>
+            <input id="resourceUrl" type="url" placeholder="https://..." />
+          </div>
+          <div class="field">
+            <label for="resourceTags">Etiquetas</label>
+            <input id="resourceTags" type="text" placeholder="ia, diseno, docs" />
+          </div>
+          <div class="field">
+            <label for="resourceCollectionId">Colección destino</label>
+            <select id="resourceCollectionId">
+              <option value="">Sin colección</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="resourceSpaceId">Espacio destino</label>
+            <select id="resourceSpaceId">
+              <option value="">Sin espacio</option>
+            </select>
+          </div>
+          <div class="field field-inline">
+            <label><input id="readLater" type="checkbox" /> Leer después</label>
+            <label><input id="archiveOnSave" type="checkbox" /> Guardar archivado</label>
+          </div>
+        </section>
+
+        <section id="advancedPanel" class="panel">
+          <div class="field">
+            <label for="resourceType">Tipo de recurso</label>
+            <select id="resourceType">
+              <option value="link">Enlace</option>
+              <option value="article">Artículo</option>
+              <option value="video">Video</option>
+              <option value="repo">Repo</option>
+              <option value="code">Código</option>
+              <option value="document">Documento</option>
+              <option value="image">Imagen</option>
+              <option value="audio">Audio</option>
+              <option value="tool">Herramienta</option>
+              <option value="dataset">Dataset</option>
+              <option value="person">Persona</option>
+              <option value="secret">Secreto</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="resourceNotes">Notas rápidas</label>
+            <textarea id="resourceNotes" placeholder="Contexto breve para este recurso..."></textarea>
+          </div>
+          <div class="actions actions-inline">
+            <button id="pasteClipboardButton" type="button" class="secondary">Pegar URL del portapapeles</button>
+            <button id="reloadCatalogButton" type="button" class="secondary">Recargar destinos</button>
+          </div>
+        </section>
+
+        <section id="settingsPanel" class="panel">
+          <div class="field">
+            <label for="appUrl">URL de Petlacalli</label>
+            <input id="appUrl" type="url" placeholder="http://localhost:3001" />
+          </div>
+          <div class="field">
+            <label for="defaultCollectionId">Colección por defecto</label>
+            <select id="defaultCollectionId">
+              <option value="">Ninguna</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="defaultSpaceId">Espacio por defecto</label>
+            <select id="defaultSpaceId">
+              <option value="">Ninguno</option>
+            </select>
+          </div>
+          <p class="hint">Atajo configurable en <strong>chrome://extensions/shortcuts</strong>.</p>
+        </section>
+
+        <div class="actions">
+          <button id="saveResourceButton" class="primary">Guardar recurso</button>
+          <button id="saveSettingsButton" type="button" class="secondary">Guardar config</button>
+          <button id="openAppButton" type="button" class="secondary">Abrir app</button>
+        </div>
+        <div id="status" class="status">Listo para capturar.</div>
+      </div>
+    </div>
+
+    <script src="capture.js"></script>
+  </body>
+</html>

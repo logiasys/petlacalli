@@ -502,7 +502,7 @@ async function seedDatabase() {
 
   try {
     // Check if already seeded
-    const existingBookmarks = await db.bookmark.count();
+    const existingBookmarks = await db.resource.count();
     if (existingBookmarks > 0) {
       console.log('✅ Database already has data, skipping seed');
       return { success: true, message: 'Already seeded', count: existingBookmarks };
@@ -532,7 +532,7 @@ async function seedDatabase() {
       }
 
       // Create bookmark
-      await db.bookmark.create({
+      await db.resource.create({
         data: {
           url: bookmark.url,
           title: bookmark.title,

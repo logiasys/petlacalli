@@ -1,12 +1,15 @@
 /// <reference lib="webworker" />
 
-const CACHE_NAME = 'bookmarkvault-v1';
-const STATIC_CACHE = 'bookmarkvault-static-v1';
-const DYNAMIC_CACHE = 'bookmarkvault-dynamic-v1';
+const SW_VERSION = '2026.05.30.1';
+const STATIC_CACHE = `bookmarkvault-static-${SW_VERSION}`;
+const DYNAMIC_CACHE = `bookmarkvault-dynamic-${SW_VERSION}`;
+const APP_SHELL_FALLBACK = '/offline.html';
 
 const STATIC_ASSETS = [
   '/',
+  '/offline.html',
   '/manifest.json',
+  '/icons/apple-touch-icon.png',
   '/icons/icon-192x192.png',
   '/icons/icon-512x512.png',
 ];
@@ -66,15 +69,18 @@ self.addEventListener('fetch', (event: FetchEvent) => {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          const responseClone = response.clone();
-          caches.open(DYNAMIC_CACHE).then((cache) => {
-            cache.put(request, responseClone);
-          });
+          if (response.ok) {
+            const responseClone = response.clone();
+            caches.open(DYNAMIC_CACHE).then((cache) => {
+              cache.put(request, responseClone);
+            });
+          }
           return response;
         })
         .catch(() => {
           return caches.match(request).then((response) => {
-            return response || caches.match('/');
+            if (response) return response;
+            return caches.match(APP_SHELL_FALLBACK);
           });
         })
     );
@@ -123,7 +129,6 @@ self.addEventListener('push', (event: PushEvent) => {
   const options = {
     body: data.body || 'Tienes una nueva notificación',
     icon: '/icons/icon-192x192.png',
-    badge: '/icons/badge-72x72.png',
     vibrate: [100, 50, 100],
     data: {
       dateOfArrival: Date.now(),
@@ -160,6 +165,13 @@ self.addEventListener('notificationclick', (event: NotificationEvent) => {
 self.addEventListener('sync', (event: SyncEvent) => {
   if (event.tag === 'sync-bookmarks') {
     event.waitUntil(syncBookmarks());
+  }
+});
+
+self.addEventListener('message', (event: MessageEvent) => {
+  if (!event.data || typeof event.data !== 'object') return;
+  if (event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
   }
 });
 
@@ -243,4 +255,8 @@ interface NotificationEvent extends Event {
 interface SyncEvent extends Event {
   tag: string;
   waitUntil(promise: Promise<any>): void;
+}
+
+interface MessageEvent extends Event {
+  data?: { type?: string };
 }

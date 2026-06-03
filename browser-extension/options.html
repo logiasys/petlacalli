@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Configurar Petlacalli Quick Save</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="shell">
+      <div class="card">
+        <div class="headline">
+          <div>
+            <h1>Configurar extension</h1>
+            <p>Indica donde corre tu instancia de Petlacalli.</p>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="appUrl">URL base de Petlacalli</label>
+          <input id="appUrl" type="url" placeholder="http://localhost:3001" />
+        </div>
+
+        <div class="actions">
+          <button id="saveSettingsButton" class="primary">Guardar configuracion</button>
+          <a id="openAppLink" class="link-button secondary" href="http://localhost:3001" target="_blank" rel="noreferrer">Abrir app</a>
+        </div>
+
+        <div id="status" class="status">Aun no se ha guardado ninguna URL.</div>
+        <p class="hint">Si publicas Petlacalli en otro dominio, actualiza esta URL y vuelve a abrir el popup.</p>
+      </div>
+    </div>
+
+    <script src="options.js"></script>
+  </body>
+</html>

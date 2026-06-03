@@ -6,8 +6,8 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-system-sans);
+  --font-mono: var(--font-system-mono);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -45,6 +45,8 @@
 
 :root {
   --radius: 0.625rem;
+  --font-system-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-system-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
   --card: oklch(1 0 0);
@@ -180,15 +182,39 @@
     background-clip: text;
   }
 
-  .bg-mesh {
-    background-color: #0f0f23;
-    background-image: 
-      radial-gradient(at 40% 20%, hsla(268, 82%, 60%, 0.15) 0px, transparent 50%),
-      radial-gradient(at 80% 0%, hsla(189, 100%, 56%, 0.1) 0px, transparent 50%),
-      radial-gradient(at 0% 50%, hsla(355, 85%, 63%, 0.1) 0px, transparent 50%),
-      radial-gradient(at 80% 50%, hsla(268, 82%, 60%, 0.1) 0px, transparent 50%),
-      radial-gradient(at 0% 100%, hsla(189, 100%, 56%, 0.15) 0px, transparent 50%),
-      radial-gradient(at 80% 100%, hsla(268, 82%, 60%, 0.1) 0px, transparent 50%);
+  .screen-shell {
+    background:
+      radial-gradient(circle at top, rgba(34, 211, 238, 0.14), transparent 30%),
+      radial-gradient(circle at 82% 0%, rgba(139, 92, 246, 0.12), transparent 28%),
+      linear-gradient(180deg, #020617 0%, #0f172a 42%, #020617 100%);
+  }
+
+  .screen-shell-soft {
+    background:
+      radial-gradient(circle at top, rgba(34, 211, 238, 0.1), transparent 30%),
+      linear-gradient(180deg, #0f172a 0%, #020617 100%);
+  }
+
+  .screen-panel {
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 24px;
+    background: rgba(2, 6, 23, 0.78);
+    backdrop-filter: blur(24px);
+    box-shadow: 0 24px 80px rgba(0, 0, 0, 0.28);
+  }
+
+  .screen-panel-strong {
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 28px;
+    background: rgba(2, 6, 23, 0.9);
+    backdrop-filter: blur(28px);
+    box-shadow: 0 28px 100px rgba(0, 0, 0, 0.34);
+  }
+
+  .screen-rail {
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: rgba(15, 23, 42, 0.72);
+    backdrop-filter: blur(20px);
   }
 
   .scrollbar-thin {
