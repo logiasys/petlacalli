@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { SyncStatusPill } from '@/components/sync/SyncStatusPill';
 
 export default function SidepanelPage() {
   return (
@@ -9,6 +10,9 @@ export default function SidepanelPage() {
           <p className="mt-2 text-sm leading-6 text-slate-300">
             Vista compacta para guardar y organizar recursos desde el panel lateral del navegador.
           </p>
+          <div className="mt-3">
+            <SyncStatusPill />
+          </div>
         </div>
 
         <div className="screen-panel grid gap-2 p-4">

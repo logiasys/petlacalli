@@ -12,6 +12,7 @@ import { createResource, fetchCollections, fetchMetadata, fetchResourcePage, upd
 import { addSpaceItems, fetchSpaces } from '@/modules/spaces/client';
 import { SecretVaultProvider, useSecretVault } from '@/components/vault/SecretVaultProvider';
 import { VaultHardeningDialog } from '@/components/vault/VaultHardeningDialog';
+import { SyncStatusPill } from '@/components/sync/SyncStatusPill';
 
 type CollectionOption = {
   id: string;
@@ -471,9 +472,12 @@ function FloatingPageContent() {
               <h1 className="text-lg font-semibold text-white">Captura rápida</h1>
               <p className="max-w-md text-xs leading-5 text-slate-400">{clipboardHint}</p>
             </div>
-            <Badge className={`border px-2.5 py-1 text-[10px] uppercase tracking-[0.18em] ${draftStatusTone}`}>
-              {draftStatusLabel}
-            </Badge>
+            <div className="flex flex-col items-end gap-2">
+              <Badge className={`border px-2.5 py-1 text-[10px] uppercase tracking-[0.18em] ${draftStatusTone}`}>
+                {draftStatusLabel}
+              </Badge>
+              <SyncStatusPill />
+            </div>
           </div>
           <div className="mt-3 flex flex-wrap gap-2">
             <Badge variant="secondary" className="gap-1 bg-white/10 text-slate-100">

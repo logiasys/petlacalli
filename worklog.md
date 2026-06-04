@@ -727,3 +727,81 @@ Work Log:
 Stage Summary:
 - El backend de Petlacalli quedó casi por completo sobre auth explícita.
 - El frente restante de Sprint 12 ya no es “barrer rutas”, sino cerrar auth profesional y compuertas de build/release.
+
+
+---
+Task ID: 26
+Agent: Main Agent
+Task: Sprint 12 - identidad real y persistencia productiva sin migraciones destructivas
+
+Work Log:
+- Se cerró el bloque correcto de Sprint 12 sin ejecutar migraciones destructivas.
+- Se endureció `src/lib/session-auth.ts` para reemplazar el login por email simple con código de acceso hasheado:
+  - `AUTH_REQUIRE_ACCESS_CODE`
+  - `AUTH_LOGIN_ACCESS_CODE_HASH`
+  - `AUTH_LOGIN_ACCESS_CODE_HASHES` por email
+  - obligatoriedad por defecto en producción
+  - comparación timing-safe contra SHA-256 del código recibido.
+- `POST /api/auth/login` acepta `accessCode` y conserva rate limiting/origin checks.
+- La UI principal solicita el código de acceso cuando el runtime lo exige y documenta que no se guarda en sesión ni URL.
+- Se agregó `config/env.production.example` con variables mínimas para auth real, allowlist, guest disabled y `DATABASE_URL` fuera del repo.
+- Se agregó `scripts/verify-production-db.mjs` y `npm run db:release:check` para validar configuración productiva de DB, `prisma validate` y `prisma generate`.
+- Se retiró `db/custom.db` del tracking con `git rm --cached` y se agregó ignore para artefactos SQLite locales.
+- Se actualizó README, sprint backlog y production readiness plan para marcar Sprint 12 completo y bajar los puntos restantes de 187 a 161.
+
+Stage Summary:
+- Sprint 12 queda cerrado con 47/47 pts.
+- Quedan 161 pts hacia producción.
+- El siguiente bloque recomendado es Sprint 13: hidratación local-first, estados visibles de sync y telemetría de cola/retry.
+
+
+---
+Task ID: 27
+Agent: Main Agent
+Task: Sprint 13 - local-first sync visible, retry y telemetria
+
+Work Log:
+- Se continuó sobre el mismo PR con un commit adicional de Sprint 13 completo.
+- Se creó un runtime de sync local-first en `src/modules/sync/client.ts`:
+  - device id persistido,
+  - metadata `lastSyncAt/lastAttemptAt/status/error`,
+  - push de operaciones pendientes a `/api/sync/push`,
+  - pull incremental desde `/api/sync/pull`,
+  - seed de RxDB para recursos, colecciones, tags, espacios y space-items,
+  - telemetry fire-and-forget.
+- Se extendió `src/modules/sync/rxdb.ts` con conteos de cola y retry acotado de operaciones fallidas.
+- Se agregó `src/app/api/telemetry/sync/route.ts` para ingestión autenticada de estado de sync, cola, conflictos, errores y dispositivo.
+- Se actualizó `src/app/page.tsx` para mostrar estado visible `online/offline/syncing/retrying/conflict/error`, contador de cola, último sync y acción manual de full pull.
+- Se mantuvo backup/restore productivo en dry-run seguro, sin habilitar escrituras destructivas.
+- Se actualizó README, sprint backlog y production readiness plan: Sprint 13 queda completado con 42/42 pts y quedan 119 pts hacia producción.
+
+Stage Summary:
+- Sprint 13 queda cerrado.
+- El siguiente bloque recomendado es Sprint 14: release engineering, staging y seguridad operativa.
+
+
+---
+Task ID: 28
+Agent: Main Agent
+Task: Sprint 14 - release engineering, staging y seguridad operativa
+
+Work Log:
+- Se continuó sobre el mismo PR con Sprint 14 completo y revisión de carry-over de Sprints 12/13.
+- Carry-over detectado:
+  - faltaba paridad CI/local porque el workflow ejecutaba `npm run test:all` sin instalar Bun,
+  - faltaba health check operativo para staging,
+  - faltaba smoke automatizable post-deploy,
+  - faltaban headers de seguridad centralizados,
+  - sigue pendiente para Sprint 16 la disciplina de migraciones versionadas.
+- Se agregó `.node-version`, `.npmrc`, `packageManager` y `engines` para pinning operativo.
+- Se actualizó `.github/workflows/ci.yml` para instalar Bun 1.2.14, generar Prisma y ejecutar `db:release:check` antes de lint/typecheck/tests/build/e2e.
+- Se agregó `/api/health` con chequeo de DB y respuesta degradada/503.
+- Se agregó `scripts/release-smoke.mjs` y script `npm run release:smoke` para validar staging.
+- Se agregó `deploy/staging.env.example` y `memories/repo/release-staging-checklist.md`.
+- Se agregaron headers de seguridad en `next.config.ts`, usando `frame-ancestors 'self'` y `X-Frame-Options: SAMEORIGIN` para no romper el modo flotante same-origin.
+- Se actualizó README, sprint backlog y production readiness plan: Sprint 14 queda completado con 45/45 pts y quedan 74 pts hacia producción.
+
+Stage Summary:
+- Sprint 14 queda cerrado.
+- El PR ya cubre Sprint 12, 13 y 14; queda listo para revisión funcional si CI corre con dependencias completas.
+- El siguiente bloque recomendado es Sprint 15: UX/PWA/accesibilidad y matriz productiva final.

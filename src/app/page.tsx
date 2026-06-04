@@ -17,6 +17,8 @@ import {
   Moon,
   Sun,
   RefreshCw,
+  Cloud,
+  CloudOff,
   Network,
   CheckSquare,
   Trash2,
@@ -91,7 +93,14 @@ import {
   updateSpaceItem as updateSpaceItemService,
 } from '@/modules/spaces/client';
 import { seedLocalSnapshot, seedLocalSpaceItems } from '@/modules/sync/rxdb';
-import { clearLegacySyncQueue, loadSyncQueue } from '@/modules/sync/client';
+import {
+  clearLegacySyncQueue,
+  getLocalSyncMeta,
+  loadSyncMeta,
+  loadSyncQueue,
+  runSyncCycle,
+  type SyncRuntimeMeta,
+} from '@/modules/sync/client';
 import { migrateLegacySyncQueue } from '@/modules/sync/rxdb';
 
 import type {
@@ -128,9 +137,12 @@ interface SyncConflictView {
 
 type AuthStatus = 'checking' | 'authenticated' | 'unauthenticated';
 
+const DEFAULT_SYNC_META: SyncRuntimeMeta = loadSyncMeta();
+
 const DEFAULT_AUTH_CONFIG: AuthSession['config'] = {
   allowlistConfigured: false,
   selfSignupEnabled: false,
+  accessCodeRequired: true,
 };
 
 const RESOURCE_TYPE_LABELS: Record<string, string> = {
@@ -164,6 +176,7 @@ export default function BookmarkVaultPage() {
   const [authSession, setAuthSession] = React.useState<AuthSession | null>(null);
   const [loginEmail, setLoginEmail] = React.useState('');
   const [loginName, setLoginName] = React.useState('');
+  const [loginAccessCode, setLoginAccessCode] = React.useState('');
   const [isAuthenticating, setIsAuthenticating] = React.useState(false);
   const [searchQuery, setSearchQuery] = React.useState('');
   const [viewMode, setViewMode] = React.useState<ViewMode>('grid');
@@ -189,6 +202,7 @@ export default function BookmarkVaultPage() {
   const [installHint, setInstallHint] = React.useState('Instala esta app desde el menu del navegador');
   const [isMacPlatform, setIsMacPlatform] = React.useState(false);
   const [syncConflicts, setSyncConflicts] = React.useState<SyncConflictView[]>([]);
+  const [syncMeta, setSyncMeta] = React.useState<SyncRuntimeMeta>(DEFAULT_SYNC_META);
   const [swUpdateReady, setSwUpdateReady] = React.useState(false);
 
   // Navigation state
@@ -439,6 +453,25 @@ export default function BookmarkVaultPage() {
     })();
   }, []);
 
+
+  React.useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const refreshLocalSyncMeta = () => {
+      void getLocalSyncMeta(navigator.onLine ? loadSyncMeta().status : 'offline').then(setSyncMeta).catch((error) => {
+        console.error('Error refreshing local sync status:', error);
+      });
+    };
+
+    refreshLocalSyncMeta();
+    window.addEventListener('online', refreshLocalSyncMeta);
+    window.addEventListener('offline', refreshLocalSyncMeta);
+    return () => {
+      window.removeEventListener('online', refreshLocalSyncMeta);
+      window.removeEventListener('offline', refreshLocalSyncMeta);
+    };
+  }, []);
+
   const fetchSpaces = async () => {
     try {
       const spacesData = await fetchSpacesService();
@@ -538,6 +571,10 @@ export default function BookmarkVaultPage() {
         console.error('Error seeding local snapshot:', error);
       });
 
+      void getLocalSyncMeta('online').then(setSyncMeta).catch((error) => {
+        console.error('Error reading local sync meta:', error);
+      });
+
       if (selectedSpaceId) {
         await fetchSpaceItems(selectedSpaceId);
       }
@@ -621,10 +658,16 @@ export default function BookmarkVaultPage() {
     void bootstrapSession();
   }, [bootstrapSession]);
 
+
   const handleLoginSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!loginEmail.trim()) {
       toast.error('Ingresa un correo para continuar');
+      return;
+    }
+
+    if ((authSession?.config || DEFAULT_AUTH_CONFIG).accessCodeRequired && !loginAccessCode.trim()) {
+      toast.error('Ingresa el código de acceso para verificar tu identidad');
       return;
     }
 
@@ -633,6 +676,7 @@ export default function BookmarkVaultPage() {
       const response = await loginWithEmail({
         email: loginEmail.trim(),
         name: loginName.trim() || undefined,
+        accessCode: loginAccessCode.trim() || undefined,
       });
 
       if (!response.success) {
@@ -666,6 +710,49 @@ export default function BookmarkVaultPage() {
       toast.success('Sesión cerrada');
     }
   };
+
+  const handleRunSyncNow = React.useCallback(async (forceFullPull = false, silent = false) => {
+    setSyncMeta((previous) => {
+      const optimisticStatus = previous.failedCount > 0 || previous.pendingCount > 0 ? 'retrying' : 'syncing';
+      return { ...previous, status: optimisticStatus, lastAttemptAt: new Date().toISOString() };
+    });
+    const nextMeta = await runSyncCycle({ forceFullPull });
+    setSyncMeta(nextMeta);
+
+    if (nextMeta.status === 'error') {
+      if (!silent) toast.error('Sync local-first falló', { description: nextMeta.lastError || 'Revisa conectividad o sesión.' });
+      return;
+    }
+
+    if (nextMeta.status === 'offline') {
+      if (!silent) toast.warning('Sin conexión: los cambios quedan en cola local');
+      return;
+    }
+
+    if (nextMeta.status === 'conflict') {
+      if (!silent) toast.warning(`Sync completado con ${nextMeta.conflictCount} conflicto(s)`);
+      return;
+    }
+
+    if (!silent) toast.success('Sync local-first actualizado');
+  }, []);
+
+
+  React.useEffect(() => {
+    if (authStatus !== 'authenticated') return;
+
+    void handleRunSyncNow(false, true).catch((error) => {
+      console.error('Initial sync cycle failed:', error);
+    });
+
+    const interval = window.setInterval(() => {
+      void handleRunSyncNow(false, true).catch((error) => {
+        console.error('Scheduled sync cycle failed:', error);
+      });
+    }, 60_000);
+
+    return () => window.clearInterval(interval);
+  }, [authStatus, handleRunSyncNow]);
 
   // Helper: get all descendant collection IDs (including self)
   const getDescendantCollectionIds = React.useCallback(
@@ -1687,7 +1774,7 @@ export default function BookmarkVaultPage() {
                     Petlacalli ya no debe depender de sesiones implícitas.
                   </h1>
                   <p className="max-w-2xl text-base leading-7 text-slate-600 sm:text-lg">
-                    Inicia sesión con tu correo para abrir tu espacio de recursos, sincronizar tu contexto y operar con aislamiento real por usuario.
+                    Inicia sesión con tu correo autorizado y código de acceso para abrir tu espacio de recursos, sincronizar tu contexto y operar con aislamiento real por usuario.
                   </p>
                 </div>
 
@@ -1695,7 +1782,7 @@ export default function BookmarkVaultPage() {
                   {[
                     'Captura recursos, secretos y notas con ownership real',
                     'Sincroniza solo el contexto del usuario autenticado',
-                    'Prepara el camino para release sin guest implícito',
+                    'Verifica identidad con código de acceso fuera de la URL',
                   ].map((item) => (
                     <div key={item} className="rounded-2xl border border-slate-200 bg-white/85 p-4 text-sm text-slate-600 shadow-sm">
                       {item}
@@ -1710,7 +1797,9 @@ export default function BookmarkVaultPage() {
                   <CardDescription>
                     {authStatus === 'checking'
                       ? 'Verificando sesión actual...'
-                      : 'Usa el correo autorizado para abrir tu espacio.'}
+                      : runtimeConfig.accessCodeRequired
+                        ? 'Usa el correo autorizado y tu código de acceso.'
+                        : 'Usa el correo autorizado para abrir tu espacio.'}
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-5">
@@ -1743,6 +1832,26 @@ export default function BookmarkVaultPage() {
                       />
                     </div>
 
+                    {runtimeConfig.accessCodeRequired && (
+                      <div className="space-y-2">
+                        <label className="text-sm font-medium text-slate-700" htmlFor="login-access-code">
+                          Código de acceso
+                        </label>
+                        <Input
+                          id="login-access-code"
+                          type="password"
+                          autoComplete="one-time-code"
+                          placeholder="Código entregado por el administrador"
+                          value={loginAccessCode}
+                          onChange={(event) => setLoginAccessCode(event.target.value)}
+                          disabled={isAuthenticating || authStatus === 'checking'}
+                        />
+                        <p className="text-xs text-slate-500">
+                          El código se valida en servidor; no se guarda en la sesión ni se expone en la URL.
+                        </p>
+                      </div>
+                    )}
+
                     <Button
                       type="submit"
                       className="w-full bg-linear-to-r from-violet-600 to-cyan-600 text-white hover:from-violet-700 hover:to-cyan-700"
@@ -1757,6 +1866,7 @@ export default function BookmarkVaultPage() {
                     <ul className="mt-2 space-y-1">
                       <li>Allowlist por correo: {runtimeConfig.allowlistConfigured ? 'activa' : 'no configurada'}</li>
                       <li>Autoregistro: {runtimeConfig.selfSignupEnabled ? 'permitido' : 'restringido'}</li>
+                      <li>Código de acceso: {runtimeConfig.accessCodeRequired ? 'obligatorio' : 'no requerido'}</li>
                     </ul>
                   </div>
                 </CardContent>
@@ -1858,6 +1968,41 @@ export default function BookmarkVaultPage() {
             </div>
 
             <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void handleRunSyncNow(true)}
+                className={`hidden items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium transition md:flex ${
+                  syncMeta.status === 'offline'
+                    ? 'border-slate-300 bg-slate-100 text-slate-600 dark:border-white/10 dark:bg-white/5 dark:text-slate-300'
+                    : syncMeta.status === 'error' || syncMeta.failedCount > 0
+                      ? 'border-rose-300 bg-rose-50 text-rose-700 dark:border-rose-400/20 dark:bg-rose-500/10 dark:text-rose-200'
+                      : syncMeta.status === 'conflict' || syncMeta.conflictCount > 0
+                        ? 'border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-400/20 dark:bg-amber-500/10 dark:text-amber-200'
+                        : 'border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-400/20 dark:bg-emerald-500/10 dark:text-emerald-200'
+                }`}
+                title={syncMeta.lastSyncAt ? `Último sync: ${new Date(syncMeta.lastSyncAt).toLocaleString()}` : 'Ejecutar sync local-first'}
+                aria-label="Ejecutar sync local-first"
+              >
+                {syncMeta.status === 'offline' ? <CloudOff className="h-3.5 w-3.5" /> : <Cloud className="h-3.5 w-3.5" />}
+                <span>
+                  {syncMeta.status === 'syncing'
+                    ? 'Syncing'
+                    : syncMeta.status === 'retrying'
+                      ? 'Retrying'
+                      : syncMeta.status === 'offline'
+                        ? 'Offline'
+                        : syncMeta.status === 'error'
+                          ? 'Sync error'
+                          : syncMeta.status === 'conflict'
+                            ? 'Conflicto'
+                            : 'Online'}
+                </span>
+                {(syncMeta.pendingCount > 0 || syncMeta.failedCount > 0) && (
+                  <span className="rounded-full bg-white/80 px-1.5 py-0.5 text-[10px] dark:bg-black/20">
+                    {syncMeta.pendingCount + syncMeta.failedCount}
+                  </span>
+                )}
+              </button>
               <Button
                 variant="ghost"
                 onClick={() => setCommandPaletteOpen(true)}

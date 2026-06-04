@@ -93,6 +93,74 @@ function areGuestSessionsEnabled() {
   return process.env.NODE_ENV !== 'production';
 }
 
+function getGlobalAccessCodeHash() {
+  return process.env.AUTH_LOGIN_ACCESS_CODE_HASH?.trim().toLowerCase() || null;
+}
+
+function getPerEmailAccessCodeHashes() {
+  const raw = process.env.AUTH_LOGIN_ACCESS_CODE_HASHES?.trim();
+  if (!raw) {
+    return new Map<string, string>();
+  }
+
+  return new Map(
+    raw
+      .split(',')
+      .map((entry) => entry.trim())
+      .filter(Boolean)
+      .map((entry) => {
+        const [email, hash] = entry.split('=');
+        return [email?.trim().toLowerCase(), hash?.trim().toLowerCase()] as const;
+      })
+      .filter((entry): entry is readonly [string, string] => Boolean(entry[0] && entry[1]))
+  );
+}
+
+function hasAccessCodeVerifier() {
+  return Boolean(getGlobalAccessCodeHash() || getPerEmailAccessCodeHashes().size);
+}
+
+function isAccessCodeRequired() {
+  if (process.env.AUTH_REQUIRE_ACCESS_CODE === 'true') {
+    return true;
+  }
+
+  if (process.env.AUTH_REQUIRE_ACCESS_CODE === 'false') {
+    return false;
+  }
+
+  return process.env.NODE_ENV === 'production' || hasAccessCodeVerifier();
+}
+
+function hashAccessCode(accessCode: string) {
+  return crypto.createHash('sha256').update(accessCode.trim(), 'utf8').digest('hex');
+}
+
+function timingSafeStringEqual(left: string, right: string) {
+  const leftBuffer = Buffer.from(left);
+  const rightBuffer = Buffer.from(right);
+  return leftBuffer.length === rightBuffer.length && crypto.timingSafeEqual(leftBuffer, rightBuffer);
+}
+
+function assertAccessCodeAllowed(email: string, accessCode?: string | null) {
+  if (!isAccessCodeRequired()) {
+    return;
+  }
+
+  const expectedHash = getPerEmailAccessCodeHashes().get(email) || getGlobalAccessCodeHash();
+  if (!expectedHash) {
+    throw new SessionConfigError('AUTH_LOGIN_ACCESS_CODE_HASH is required when access-code auth is enabled');
+  }
+
+  if (!accessCode?.trim()) {
+    throw new SessionAuthError('Access code is required');
+  }
+
+  if (!timingSafeStringEqual(hashAccessCode(accessCode), expectedHash)) {
+    throw new SessionAuthError('Invalid access code', 403);
+  }
+}
+
 function base64UrlEncode(value: string) {
   return Buffer.from(value).toString('base64url');
 }
@@ -236,9 +304,15 @@ export function clearSessionCookie(response: NextResponse) {
   });
 }
 
-export async function createSessionForUser(request: NextRequest, email: string, name?: string | null) {
+export async function createSessionForUser(
+  request: NextRequest,
+  email: string,
+  name?: string | null,
+  accessCode?: string | null
+) {
   const normalizedEmail = email.trim().toLowerCase();
   assertEmailAllowed(normalizedEmail);
+  assertAccessCodeAllowed(normalizedEmail, accessCode);
 
   const existing = await db.user.findUnique({
     where: { email: normalizedEmail },
@@ -307,6 +381,7 @@ export function getSessionRuntimeConfig() {
   return {
     allowlistConfigured: Boolean(getAllowedEmails()?.size),
     selfSignupEnabled: canCreateNewUsers(),
+    accessCodeRequired: isAccessCodeRequired(),
   };
 }
 
