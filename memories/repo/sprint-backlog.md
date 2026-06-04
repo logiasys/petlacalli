@@ -145,10 +145,10 @@ Points: 50/50
 
 ### Bloqueadores verificados de produccion
 
-- `src/lib/session-auth.ts` sigue usando fallback secret de desarrollo y guest implicito.
-- `next.config.ts` sigue con `typescript.ignoreBuildErrors = true`.
+- `src/lib/session-auth.ts` ya no deja guest implicito en rutas activas, pero el login sigue siendo solo por email y no verifica identidad.
+- `next.config.ts` ya no ignora errores de TypeScript, pero sigue pendiente la estrategia productiva de persistencia/migraciones.
 - `prisma/schema.prisma` sigue bajo `sqlite` como base actual.
-- El workspace actual no tiene `node_modules`, por lo que la validacion reproducible local esta pendiente.
+- `npm run lint` sigue recogiendo warnings de artefactos vendorizados en `.claude/skills` y `.github/skills`.
 
 ### Sprints restantes auditados
 
@@ -158,4 +158,23 @@ Points: 50/50
 - Sprint 15: cierre UX/PWA/accesibilidad y matriz productiva (45 pts)
 - Sprint 16: release candidate y salida controlada (29 pts)
 
-Points remaining to prod: 208
+Points remaining to prod: 187
+
+### Avance 2026-06-04
+
+- Sprint 12 pasa a `in-progress`.
+- Slice implementado en esta iteracion:
+  - base de auth explicita en `src/lib/session-auth.ts`
+  - `src/app/api/auth/session/route.ts` sin bootstrap guest
+  - `src/app/api/export/route.ts` con sesion obligatoria y scope por `userId`
+  - `src/app/api/seed/route.ts` restringido por sesion/entorno y ownership correcto
+  - `src/app/page.tsx` con auth gate y login/logout basico sobre APIs reales
+  - propagacion de `requireSessionUser` a APIs activas de recursos, colecciones, tags, highlights, spaces, telemetry y sync
+  - hardening adicional de sesion: invalidacion por `updatedAt`, fingerprint de user-agent, cookie `__Host-` en produccion y rate limiting de login
+  - sanitizacion del `runtimeConfig` expuesto al cliente
+  - validacion local recuperada con `npm install`, `npm run typecheck` OK, `npm run build` OK y `npm run lint` limpio
+  - eliminacion de `ignoreBuildErrors` y cierre de errores de tipos del arbol activo
+- Sprint 12 acumula 21/47 pts cerrados.
+- Pendientes reales para salir de Sprint 12:
+  - reemplazar login por email simple con verificacion de identidad real
+  - cerrar persistencia productiva y disciplina de migraciones

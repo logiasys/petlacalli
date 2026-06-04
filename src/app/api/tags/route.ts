@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { db } from '@/lib/db';
-import { applySessionCookie, getOrCreateSessionUser } from '@/lib/session-auth';
+import { applySessionCookie, getAuthErrorResponse, requireSessionUser } from '@/lib/session-auth';
 import { createApiRequestContext, logApiError, logApiInfo, respondJson } from '@/lib/observability';
 import { findOrCreateUserTag, findUserTagByName, normalizeUserTagName } from '@/lib/user-tags';
 
@@ -8,7 +8,7 @@ import { findOrCreateUserTag, findUserTagByName, normalizeUserTagName } from '@/
 export async function GET(request: NextRequest) {
   const ctx = createApiRequestContext(request, '/api/tags');
   try {
-    const { user, sessionToken } = await getOrCreateSessionUser(request);
+    const { user, sessionToken } = await requireSessionUser(request);
     const tags = await db.tag.findMany({
       where: {
         userId: user.id,
@@ -35,6 +35,11 @@ export async function GET(request: NextRequest) {
     logApiInfo(ctx, 'tags.list.success', { total: transformed.length, userId: user.id });
     return response;
   } catch (error) {
+    const authError = getAuthErrorResponse(error);
+    if (authError) {
+      logApiError(ctx, 'tags.list.denied', error);
+      return respondJson(ctx, { success: false, error: authError.message }, { status: authError.status });
+    }
     logApiError(ctx, 'tags.list.failed', error);
     return respondJson(
       ctx,
@@ -48,7 +53,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const ctx = createApiRequestContext(request, '/api/tags');
   try {
-    const { user, sessionToken } = await getOrCreateSessionUser(request);
+    const { user, sessionToken } = await requireSessionUser(request);
     const body = await request.json();
     const { name, color } = body;
 
@@ -82,6 +87,11 @@ export async function POST(request: NextRequest) {
     logApiInfo(ctx, 'tags.create.success', { tagId: tag.id, userId: user.id });
     return response;
   } catch (error) {
+    const authError = getAuthErrorResponse(error);
+    if (authError) {
+      logApiError(ctx, 'tags.create.denied', error);
+      return respondJson(ctx, { success: false, error: authError.message }, { status: authError.status });
+    }
     logApiError(ctx, 'tags.create.failed', error);
     return respondJson(
       ctx,
@@ -95,7 +105,7 @@ export async function POST(request: NextRequest) {
 export async function PUT(request: NextRequest) {
   const ctx = createApiRequestContext(request, '/api/tags');
   try {
-    const { user, sessionToken } = await getOrCreateSessionUser(request);
+    const { user, sessionToken } = await requireSessionUser(request);
     const body = await request.json();
     const { id, name, color } = body;
 
@@ -164,6 +174,11 @@ export async function PUT(request: NextRequest) {
     logApiInfo(ctx, 'tags.update.success', { tagId: id, userId: user.id });
     return response;
   } catch (error) {
+    const authError = getAuthErrorResponse(error);
+    if (authError) {
+      logApiError(ctx, 'tags.update.denied', error);
+      return respondJson(ctx, { success: false, error: authError.message }, { status: authError.status });
+    }
     logApiError(ctx, 'tags.update.failed', error);
     return respondJson(
       ctx,
@@ -177,7 +192,7 @@ export async function PUT(request: NextRequest) {
 export async function DELETE(request: NextRequest) {
   const ctx = createApiRequestContext(request, '/api/tags');
   try {
-    const { user, sessionToken } = await getOrCreateSessionUser(request);
+    const { user, sessionToken } = await requireSessionUser(request);
     const searchParams = request.nextUrl.searchParams;
     const id = searchParams.get('id');
 
@@ -224,6 +239,11 @@ export async function DELETE(request: NextRequest) {
     logApiInfo(ctx, 'tags.delete.success', { tagId: id, userId: user.id });
     return response;
   } catch (error) {
+    const authError = getAuthErrorResponse(error);
+    if (authError) {
+      logApiError(ctx, 'tags.delete.denied', error);
+      return respondJson(ctx, { success: false, error: authError.message }, { status: authError.status });
+    }
     logApiError(ctx, 'tags.delete.failed', error);
     return respondJson(
       ctx,

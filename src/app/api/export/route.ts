@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { getAuthErrorResponse, requireSessionUser } from '@/lib/session-auth';
+import { createApiRequestContext, logApiError, logApiInfo } from '@/lib/observability';
 import { parseResourceProperties } from '@/modules/resources/properties';
 
 const EXPORT_SCHEMA_VERSION = 'petlacalli.resource-export.v1';
@@ -159,15 +161,24 @@ function escapeCsv(text: string): string {
 
 // GET /api/export - Export bookmarks
 export async function GET(request: NextRequest) {
+  const ctx = createApiRequestContext(request, '/api/export');
   try {
+    const { user } = await requireSessionUser(request);
     const searchParams = request.nextUrl.searchParams;
     const format = searchParams.get('format') || 'html';
     const collectionId = searchParams.get('collectionId');
     const includeTags = searchParams.get('includeTags') !== 'false';
     const includeNotes = searchParams.get('includeNotes') !== 'false';
 
-    const where: any = {};
+    const where: { userId: string; collectionId?: string } = { userId: user.id };
     if (collectionId) {
+      const ownedCollection = await db.collection.findFirst({
+        where: { id: collectionId, userId: user.id },
+        select: { id: true },
+      });
+      if (!ownedCollection) {
+        return NextResponse.json({ success: false, error: 'Collection not found' }, { status: 404 });
+      }
       where.collectionId = collectionId;
     }
 
@@ -192,6 +203,7 @@ export async function GET(request: NextRequest) {
     }));
 
     const collections: ExportCollection[] = await db.collection.findMany({
+      where: { userId: user.id },
       select: { id: true, name: true },
     });
 
@@ -222,6 +234,13 @@ export async function GET(request: NextRequest) {
         break;
     }
 
+    logApiInfo(ctx, 'export.success', {
+      userId: user.id,
+      format,
+      collectionId: collectionId || null,
+      totalResources: transformedResources.length,
+    });
+
     return new NextResponse(content, {
       status: 200,
       headers: {
@@ -231,7 +250,12 @@ export async function GET(request: NextRequest) {
       },
     });
   } catch (error) {
-    console.error('Error exporting bookmarks:', error);
+    const authError = getAuthErrorResponse(error);
+    if (authError) {
+      logApiError(ctx, 'export.denied', error);
+      return NextResponse.json({ success: false, error: authError.message }, { status: authError.status });
+    }
+    logApiError(ctx, 'export.failed', error);
     return NextResponse.json(
       { success: false, error: 'Failed to export bookmarks' },
       { status: 500 }

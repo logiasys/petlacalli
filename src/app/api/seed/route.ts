@@ -1,4 +1,8 @@
+import { NextRequest } from 'next/server';
 import { db } from '@/lib/db';
+import { createApiRequestContext, logApiError, logApiInfo, respondJson } from '@/lib/observability';
+import { ensureSeedAllowed, getAuthErrorResponse } from '@/lib/session-auth';
+import { findOrCreateUserTag } from '@/lib/user-tags';
 
 const sampleBookmarks = [
   // Desarrollo Web > Frameworks
@@ -459,6 +463,7 @@ const collectionStructure = [
 
 async function createCollectionsRecursive(
   collections: typeof collectionStructure,
+  userId: string,
   parentId: string | null = null
 ): Promise<Map<string, string>> {
   const createdCollections = new Map<string, string>();
@@ -470,6 +475,7 @@ async function createCollectionsRecursive(
         description: collection.description,
         color: collection.color,
         parentId: parentId,
+        userId,
       },
     });
     createdCollections.set(collection.name, created.id);
@@ -477,7 +483,7 @@ async function createCollectionsRecursive(
 
     // Create children recursively
     if (collection.children && collection.children.length > 0) {
-      const childCollections = await createCollectionsRecursive(collection.children, created.id);
+      const childCollections = await createCollectionsRecursive(collection.children, userId, created.id);
       // Merge child collections into main map
       childCollections.forEach((id, name) => createdCollections.set(name, id));
     }
@@ -497,12 +503,14 @@ function getCollectionIdFromPath(
   return collectionMap.get(collectionName) || null;
 }
 
-async function seedDatabase() {
+async function seedDatabase(userId: string) {
   console.log('🌱 Seeding database...');
 
   try {
     // Check if already seeded
-    const existingBookmarks = await db.resource.count();
+    const existingBookmarks = await db.resource.count({
+      where: { userId },
+    });
     if (existingBookmarks > 0) {
       console.log('✅ Database already has data, skipping seed');
       return { success: true, message: 'Already seeded', count: existingBookmarks };
@@ -510,7 +518,7 @@ async function seedDatabase() {
 
     // Create nested collections
     console.log('📁 Creating nested collections...');
-    const createdCollections = await createCollectionsRecursive(collectionStructure);
+    const createdCollections = await createCollectionsRecursive(collectionStructure, userId);
 
     // Create tags and bookmarks
     let bookmarkCount = 0;
@@ -522,11 +530,7 @@ async function seedDatabase() {
       const tagConnections: { tagId: string }[] = [];
       if (bookmark.tags) {
         for (const tagName of bookmark.tags) {
-          const tag = await db.tag.upsert({
-            where: { name: tagName },
-            create: { name: tagName },
-            update: {},
-          });
+          const tag = await findOrCreateUserTag(tagName, userId);
           tagConnections.push({ tagId: tag.id });
         }
       }
@@ -544,6 +548,7 @@ async function seedDatabase() {
           isFavorite: bookmark.isFavorite || false,
           readLater: bookmark.readLater || false,
           isArchived: bookmark.isArchived || false,
+          userId,
           tags: {
             create: tagConnections,
           },
@@ -560,19 +565,39 @@ async function seedDatabase() {
   }
 }
 
-export async function GET() {
-  const result = await seedDatabase();
+export async function GET(request: NextRequest) {
+  const ctx = createApiRequestContext(request, '/api/seed');
 
-  if (result.success) {
-    return Response.json({
-      success: true,
-      message: result.message,
-      bookmarksCreated: result.count,
-    });
-  } else {
-    return Response.json({
-      success: false,
-      error: result.error,
-    }, { status: 500 });
+  try {
+    const { user } = await ensureSeedAllowed(request);
+    const result = await seedDatabase(user.id);
+
+    if (result.success) {
+      logApiInfo(ctx, 'seed.success', { userId: user.id, count: result.count });
+      return respondJson(ctx, {
+        success: true,
+        message: result.message,
+        bookmarksCreated: result.count,
+      });
+    }
+
+    logApiError(ctx, 'seed.failed', result.error);
+    return respondJson(
+      ctx,
+      {
+        success: false,
+        error: result.error,
+      },
+      { status: 500 }
+    );
+  } catch (error) {
+    const authError = getAuthErrorResponse(error);
+    if (authError) {
+      logApiError(ctx, 'seed.denied', error);
+      return respondJson(ctx, { success: false, error: authError.message }, { status: authError.status });
+    }
+
+    logApiError(ctx, 'seed.unexpected', error);
+    return respondJson(ctx, { success: false, error: 'Failed to seed workspace' }, { status: 500 });
   }
 }

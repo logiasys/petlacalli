@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
-import { applySessionCookie, getOrCreateSessionUser } from '@/lib/session-auth';
+import { applySessionCookie, getAuthErrorResponse, requireSessionUser } from '@/lib/session-auth';
 import { createApiRequestContext, logApiError, logApiInfo, respondJson } from '@/lib/observability';
 
 async function checkUrlStatus(url: string, timeoutMs = 8000): Promise<number | null> {
@@ -60,7 +60,7 @@ async function runWithConcurrency<T, R>(
 export async function POST(request: NextRequest) {
   const ctx = createApiRequestContext(request, '/api/bookmarks/check-links');
   try {
-    const { user, sessionToken } = await getOrCreateSessionUser(request);
+    const { user, sessionToken } = await requireSessionUser(request);
     const body = await request.json().catch(() => ({}));
     const ids = Array.isArray(body.ids) ? body.ids : [];
     const timeoutMs = typeof body.timeoutMs === 'number' ? body.timeoutMs : 8000;
@@ -120,6 +120,11 @@ export async function POST(request: NextRequest) {
     logApiInfo(ctx, 'check-links.completed', summary);
     return response;
   } catch (error) {
+    const authError = getAuthErrorResponse(error);
+    if (authError) {
+      logApiError(ctx, 'check-links.denied', error);
+      return respondJson(ctx, { success: false, error: authError.message }, { status: authError.status });
+    }
     logApiError(ctx, 'check-links.failed', error);
     return respondJson(
       ctx,

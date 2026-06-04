@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { db } from '@/lib/db';
 import { inferResourceHeuristic } from '@/modules/resources/enrichment';
-import { applySessionCookie, getOrCreateSessionUser } from '@/lib/session-auth';
+import { applySessionCookie, getAuthErrorResponse, requireSessionUser } from '@/lib/session-auth';
 import { createApiRequestContext, logApiError, logApiInfo, respondJson } from '@/lib/observability';
 import { findOrCreateUserTag } from '@/lib/user-tags';
 
@@ -27,7 +27,7 @@ function normalizeUrl(rawUrl: string): string {
 export async function POST(request: NextRequest) {
   const ctx = createApiRequestContext(request, '/api/bookmarks/automation');
   try {
-    const { user, sessionToken } = await getOrCreateSessionUser(request);
+    const { user, sessionToken } = await requireSessionUser(request);
     const body = (await request.json().catch(() => ({}))) as { ids?: string[]; apply?: boolean };
     const ids = Array.isArray(body.ids) ? body.ids : [];
     const apply = Boolean(body.apply);
@@ -122,6 +122,11 @@ export async function POST(request: NextRequest) {
     });
     return response;
   } catch (error) {
+    const authError = getAuthErrorResponse(error);
+    if (authError) {
+      logApiError(ctx, 'automation.denied', error);
+      return respondJson(ctx, { success: false, error: authError.message }, { status: authError.status });
+    }
     logApiError(ctx, 'automation.failed', error);
     return respondJson(
       ctx,

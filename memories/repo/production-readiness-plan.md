@@ -18,14 +18,40 @@ Se considera alcanzado únicamente cuando:
 - Existe staging con smoke deploy, health checks y rollback.
 - La UX crítica funciona de forma consistente en PWA, app principal, flotante y extensión.
 
-## Sprint 12 [status: pending]
+## Sprint 12 [status: in-progress]
 
 - [ ] Auth real y modelo de identidad profesional, reemplazando guest implícito (13 pts)
-- [ ] Hardening de sesiones, secretos obligatorios, logout/invalidation y rate limiting básico (8 pts)
-- [ ] Cierre de ownership y permisos en rutas restantes, incluyendo estados dev-only (`seed`) y exportaciones sensibles (8 pts)
+- [x] Hardening de sesiones, secretos obligatorios, logout/invalidation y rate limiting básico (8 pts)
+- [x] Cierre de ownership y permisos en rutas restantes, incluyendo estados dev-only (`seed`) y exportaciones sensibles (8 pts)
 - [ ] Estrategia formal de persistencia productiva: migrations, Prisma generate reproducible y separación de artefactos `.db` locales (13 pts)
-- [ ] Eliminar `ignoreBuildErrors` y cerrar issues de TypeScript hasta convertir `typecheck/build` en compuerta dura (5 pts)
-Points: 0/47
+- [x] Eliminar `ignoreBuildErrors` y cerrar issues de TypeScript hasta convertir `typecheck/build` en compuerta dura (5 pts)
+Points: 21/47
+
+### Progreso 2026-06-04
+
+- Se implementó groundwork de auth explícita en `src/lib/session-auth.ts`.
+- `GET /api/auth/session` ya no crea guest implícito y expone estado autenticado/config runtime.
+- `GET /api/export` ahora exige sesión y filtra por `userId`.
+- `GET /api/seed` ahora exige sesión, respeta entorno y siembra datos bajo el `userId` activo.
+- La app principal (`src/app/page.tsx`) ya consume `GET /api/auth/session`, bloquea la carga de datos sin sesión válida y permite login/logout básico por correo.
+- Se propagó `requireSessionUser` + `getAuthErrorResponse` a rutas críticas de negocio:
+  - `bookmarks`, `batch`, `automation`, `check-links`, `capture`, `share`
+  - `collections`, `tags`, `highlights`
+  - `spaces`, `space-items`
+  - `telemetry/performance`
+  - `sync/pull`, `sync/push`, `sync/backup`
+- `getOrCreateSessionUser` quedó solo como helper de compatibilidad en `src/lib/session-auth.ts`; ya no hay rutas API activas consumiéndolo.
+- Se endureció `src/lib/session-auth.ts` con invalidación básica por `updatedAt`, fingerprint de user-agent, cookie `__Host-` en producción y rotación al consultar sesión.
+- `POST /api/auth/login` ahora valida origen, aplica rate limiting por IP+email y deja trazabilidad explícita.
+- `POST /api/auth/logout` ahora invalida sesiones activas del usuario y mantiene respuesta estructurada con observabilidad.
+- `GET /api/auth/session` y la UI dejaron de exponer banderas sensibles como fallback secret o guest mode.
+- Se corrigieron errores reales de tipo en `spaces`, `telemetry`, `floating`, `page`, `secret-vault`, `sync` y paneles de recursos para que `npm run typecheck` pase.
+- `next.config.ts` ya no usa `typescript.ignoreBuildErrors`.
+- `eslint.config.mjs` ahora excluye bundles vendorizados de skills para que el gate mida solo código del producto.
+- `npm run lint` pasó limpio el 2026-06-04.
+- `npm run build` pasó localmente el 2026-06-04 tras restaurar dependencias.
+- `npm run typecheck` pasó localmente el 2026-06-04.
+- Sigue pendiente cerrar autenticación profesional de verdad: verificación real de identidad y persistencia productiva.
 
 ## Sprint 13 [status: pending]
 
@@ -65,13 +91,14 @@ Points: 0/29
 ## Resumen
 
 - Sprints restantes: 5
-- Puntos restantes: 208
+- Puntos restantes: 187
 - Camino más corto realista a prod: 4 sprints completos + 1 sprint corto de release candidate
 
 ## Riesgos principales
 
 - La autenticación improvisada hoy es incompatible con una salida enterprise.
-- Sin toolchain instalada localmente no existe evidencia fuerte de que el árbol actual compile.
+- El login sigue siendo por email conocido y todavía no verifica posesión de identidad.
+- La persistencia sigue anclada a SQLite local y falta estrategia de migraciones/release de datos.
 - La deuda de nombres legados (`bookmarks`) seguirá generando fricción hasta completar la transición semántica.
 
 ---
@@ -79,4 +106,4 @@ Points: 0/29
 Metadata:
 - Confidence: medium
 - Verification status: static-analysis
-- Last updated: 2026-06-03
+- Last updated: 2026-06-04

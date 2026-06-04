@@ -7,7 +7,7 @@ Petlacalli es un resource hub local-first para capturar, organizar y recuperar r
 Auditoría estática realizada el 3 de junio de 2026.
 
 - Base funcional amplia ya implementada: dashboard, espacios, canvas, command palette, PWA, captura rápida, sidepanel/extensión, almacenamiento local-first y sincronización inicial.
-- Hay deuda real de salida a producción: autenticación profesional, endurecimiento de sesiones, validación reproducible de `typecheck/build`, cierre de sync visible y documentación operativa.
+- Hay deuda real de salida a producción: autenticación profesional, persistencia productiva, cierre de sync visible y documentación operativa.
 - El puerto de desarrollo actual es `3001`.
 
 ## Capacidades visibles en el repo
@@ -60,6 +60,7 @@ Abrir [http://localhost:3001](http://localhost:3001).
 npm run dev
 npm run lint
 npm run typecheck
+npm run verify:core
 npm run test:all
 npm run test:e2e
 npm run test:e2e:matrix
@@ -68,9 +69,9 @@ npm run build
 
 ## Bloqueadores actuales de producción
 
-- `src/lib/session-auth.ts` todavía usa sesión firmada casera con fallback secret de desarrollo y auto-creación de guest.
-- `next.config.ts` mantiene `typescript.ignoreBuildErrors = true`.
-- El entorno local actual no trae `node_modules`, por lo que la validación real de `lint`, `typecheck`, `prisma generate` y `build` no es reproducible desde este estado del workspace.
+- `src/lib/session-auth.ts` sigue con login por email simple y fallback secret de desarrollo fuera de producción.
+- La persistencia productiva sigue pendiente: hoy el repo trabaja sobre `sqlite` local y aún falta disciplina formal de migraciones/release de datos.
+- Los bundles vendorizados de skills se excluyen de `eslint` para que el gate mida solo código del producto.
 - La documentación histórica del repo estaba desalineada con el producto real; el plan auditado de salida a prod vive en [memories/repo/production-readiness-plan.md](/Users/jalg/Documents/projects/mictlanlabs/obsidian/petlacalli/memories/repo/production-readiness-plan.md).
 
 ## Documentación clave
@@ -85,7 +86,7 @@ npm run build
 
 El repo debe considerarse listo para release solo cuando:
 
-- `npm run lint`, `npm run typecheck`, `npm run test:all`, `npm run test:e2e:matrix` y `npm run build` pasen en CI y local.
+- `npm run verify:core`, `npm run test:all` y `npm run test:e2e:matrix` pasen en CI y local.
 - La autenticación deje de depender de guests implícitos.
 - La sincronización local-first tenga estados visibles, reparación básica y telemetría operativa.
 - Exista un entorno de staging con smoke test y rollback.
@@ -94,5 +95,5 @@ El repo debe considerarse listo para release solo cuando:
 
 Metadata:
 - Confidence: medium
-- Verification status: static-analysis
-- Last updated: 2026-06-03
+- Verification status: local-build-and-typecheck
+- Last updated: 2026-06-04

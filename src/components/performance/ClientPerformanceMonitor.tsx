@@ -100,9 +100,11 @@ export function ClientPerformanceMonitor() {
       reportMetric('ttiSoft', now);
     };
 
+    const requestIdle = window.requestIdleCallback;
+
     const scheduleTti = () => {
-      if ('requestIdleCallback' in window) {
-        const requestIdleCallback = window.requestIdleCallback as (
+      if (typeof requestIdle === 'function') {
+        const requestIdleCallback = requestIdle as (
           callback: IdleRequestCallback,
           options?: IdleRequestOptions
         ) => number;
@@ -110,7 +112,7 @@ export function ClientPerformanceMonitor() {
         return;
       }
 
-      window.setTimeout(runSoftTtiMeasurement, 2500);
+      globalThis.setTimeout(runSoftTtiMeasurement, 2500);
     };
 
     if (document.readyState === 'complete') {

@@ -25,7 +25,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
-import type { Collection, Resource, ResourceInput, ResourceMetadata, ResourceProperties } from '@/types';
+import type { Collection, Resource, ResourceInput, ResourceKind, ResourceMetadata, ResourceProperties } from '@/types';
 import { useSecretVault } from '@/components/vault/SecretVaultProvider';
 import { getResourcePropertyFields, inferResourceProperties } from '@/modules/resources/properties';
 
@@ -109,7 +109,7 @@ export function AddBookmarkModal({
   const [isFetchingMetadata, setIsFetchingMetadata] = React.useState(false);
   const [duplicateWarning, setDuplicateWarning] = React.useState(false);
   const [showTagSuggestions, setShowTagSuggestions] = React.useState(false);
-  const [resourceType, setResourceType] = React.useState('link');
+  const [resourceType, setResourceType] = React.useState<ResourceKind>('link');
   const [resourceProperties, setResourceProperties] = React.useState<ResourceProperties>({});
   const [aiSuggested, setAiSuggested] = React.useState(false);
   const tagInputRef = React.useRef<HTMLInputElement>(null);

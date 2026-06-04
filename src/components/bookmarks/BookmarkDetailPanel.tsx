@@ -397,11 +397,11 @@ export function BookmarkDetailPanel({
     }
   }, [bookmark]);
 
-  const repoContext = React.useMemo(() => parseRepoContext(bookmark.url), [bookmark.url]);
-  const videoContext = React.useMemo(() => parseVideoContext(bookmark.url), [bookmark.url]);
-  const documentContext = React.useMemo(() => parseDocumentContext(bookmark.url), [bookmark.url]);
-  const isSecretResource = bookmark.resourceType === 'secret';
-  const propertySummary = getResourcePropertySummary(bookmark.resourceType, bookmark.properties);
+  const repoContext = React.useMemo(() => parseRepoContext(bookmark?.url || ''), [bookmark?.url]);
+  const videoContext = React.useMemo(() => parseVideoContext(bookmark?.url || ''), [bookmark?.url]);
+  const documentContext = React.useMemo(() => parseDocumentContext(bookmark?.url || ''), [bookmark?.url]);
+  const isSecretResource = bookmark?.resourceType === 'secret';
+  const propertySummary = getResourcePropertySummary(bookmark?.resourceType || 'link', bookmark?.properties);
 
   const formatDate = (date: Date) => {
     return new Date(date).toLocaleDateString('es-MX', {
@@ -927,7 +927,8 @@ export function BookmarkDetailPanel({
               bookmark.resourceType === 'code' ||
               bookmark.resourceType === 'article' ||
               bookmark.resourceType === 'tool' ||
-              bookmark.resourceType === 'dataset') && (
+              bookmark.resourceType === 'dataset' ||
+              bookmark.resourceType === 'secret') && (
               <>
                 <Separator className="bg-slate-200 dark:bg-white/10" />
 

@@ -160,6 +160,7 @@ export interface BookmarkInput {
   collectionId?: string;
   tags?: string[];
   isFavorite?: boolean;
+  isArchived?: boolean;
   readLater?: boolean;
   resourceType?: ResourceKind;
 }
@@ -208,6 +209,24 @@ export interface ApiResponse<T> {
   data?: T;
   error?: string;
   message?: string;
+}
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  name: string | null;
+  avatar: string | null;
+}
+
+export interface AuthRuntimeConfig {
+  allowlistConfigured: boolean;
+  selfSignupEnabled: boolean;
+}
+
+export interface AuthSession {
+  authenticated: boolean;
+  user: AuthUser | null;
+  config: AuthRuntimeConfig;
 }
 
 export interface BookmarkMetadata {

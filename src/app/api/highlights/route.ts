@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { db } from '@/lib/db';
-import { applySessionCookie, getOrCreateSessionUser } from '@/lib/session-auth';
+import { applySessionCookie, getAuthErrorResponse, requireSessionUser } from '@/lib/session-auth';
 import { createApiRequestContext, logApiError, logApiInfo, respondJson } from '@/lib/observability';
 
 async function getOwnedResourceForHighlight(bookmarkId: string, userId: string) {
@@ -17,7 +17,7 @@ async function getOwnedResourceForHighlight(bookmarkId: string, userId: string) 
 export async function GET(request: NextRequest) {
   const ctx = createApiRequestContext(request, '/api/highlights');
   try {
-    const { user, sessionToken } = await getOrCreateSessionUser(request);
+    const { user, sessionToken } = await requireSessionUser(request);
     const bookmarkId = request.nextUrl.searchParams.get('bookmarkId');
 
     if (!bookmarkId) {
@@ -54,6 +54,11 @@ export async function GET(request: NextRequest) {
     logApiInfo(ctx, 'highlights.list.success', { total: highlights.length, bookmarkId, userId: user.id });
     return response;
   } catch (error) {
+    const authError = getAuthErrorResponse(error);
+    if (authError) {
+      logApiError(ctx, 'highlights.list.denied', error);
+      return respondJson(ctx, { success: false, error: authError.message }, { status: authError.status });
+    }
     logApiError(ctx, 'highlights.list.failed', error);
     return respondJson(
       ctx,
@@ -67,7 +72,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const ctx = createApiRequestContext(request, '/api/highlights');
   try {
-    const { user, sessionToken } = await getOrCreateSessionUser(request);
+    const { user, sessionToken } = await requireSessionUser(request);
     const body = await request.json();
     const { text, color, note, position, bookmarkId } = body as {
       text?: string;
@@ -117,6 +122,11 @@ export async function POST(request: NextRequest) {
     logApiInfo(ctx, 'highlights.create.success', { highlightId: highlight.id, bookmarkId, userId: user.id });
     return response;
   } catch (error) {
+    const authError = getAuthErrorResponse(error);
+    if (authError) {
+      logApiError(ctx, 'highlights.create.denied', error);
+      return respondJson(ctx, { success: false, error: authError.message }, { status: authError.status });
+    }
     logApiError(ctx, 'highlights.create.failed', error);
     return respondJson(
       ctx,
@@ -130,7 +140,7 @@ export async function POST(request: NextRequest) {
 export async function PUT(request: NextRequest) {
   const ctx = createApiRequestContext(request, '/api/highlights');
   try {
-    const { user, sessionToken } = await getOrCreateSessionUser(request);
+    const { user, sessionToken } = await requireSessionUser(request);
     const body = await request.json();
     const { id, ...data } = body as { id?: string; [key: string]: unknown };
 
@@ -181,6 +191,11 @@ export async function PUT(request: NextRequest) {
     logApiInfo(ctx, 'highlights.update.success', { highlightId: id, userId: user.id });
     return response;
   } catch (error) {
+    const authError = getAuthErrorResponse(error);
+    if (authError) {
+      logApiError(ctx, 'highlights.update.denied', error);
+      return respondJson(ctx, { success: false, error: authError.message }, { status: authError.status });
+    }
     logApiError(ctx, 'highlights.update.failed', error);
     return respondJson(
       ctx,
@@ -194,7 +209,7 @@ export async function PUT(request: NextRequest) {
 export async function DELETE(request: NextRequest) {
   const ctx = createApiRequestContext(request, '/api/highlights');
   try {
-    const { user, sessionToken } = await getOrCreateSessionUser(request);
+    const { user, sessionToken } = await requireSessionUser(request);
     const id = request.nextUrl.searchParams.get('id');
 
     if (!id) {
@@ -239,6 +254,11 @@ export async function DELETE(request: NextRequest) {
     logApiInfo(ctx, 'highlights.delete.success', { highlightId: id, userId: user.id });
     return response;
   } catch (error) {
+    const authError = getAuthErrorResponse(error);
+    if (authError) {
+      logApiError(ctx, 'highlights.delete.denied', error);
+      return respondJson(ctx, { success: false, error: authError.message }, { status: authError.status });
+    }
     logApiError(ctx, 'highlights.delete.failed', error);
     return respondJson(
       ctx,

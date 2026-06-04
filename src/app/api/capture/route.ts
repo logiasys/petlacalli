@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { inferResourceHeuristic } from '@/modules/resources/enrichment';
 import { inferResourceProperties, parseResourceProperties, serializeResourceProperties } from '@/modules/resources/properties';
-import { applySessionCookie, getOrCreateSessionUser } from '@/lib/session-auth';
+import { applySessionCookie, getAuthErrorResponse, requireSessionUser } from '@/lib/session-auth';
 import { createApiRequestContext, logApiError, logApiInfo, respondJson } from '@/lib/observability';
 
 function normalizeUrl(rawUrl: string): string {
@@ -38,7 +38,7 @@ function extractUrlFromText(text: string | null | undefined): string | null {
 export async function POST(request: NextRequest) {
   const ctx = createApiRequestContext(request, '/api/capture');
   try {
-    const { user, sessionToken } = await getOrCreateSessionUser(request);
+    const { user, sessionToken } = await requireSessionUser(request);
     const contentType = request.headers.get('content-type') || '';
     let url: string | null = null;
     let title: string | null = null;
@@ -124,6 +124,11 @@ export async function POST(request: NextRequest) {
     logApiInfo(ctx, 'capture.created', { resourceId: created.id, source });
     return response;
   } catch (error) {
+    const authError = getAuthErrorResponse(error);
+    if (authError) {
+      logApiError(ctx, 'capture.denied', error);
+      return respondJson(ctx, { success: false, error: authError.message }, { status: authError.status });
+    }
     logApiError(ctx, 'capture.failed', error);
     return respondJson(ctx, { success: false, error: 'Failed to capture resource' }, { status: 500 });
   }

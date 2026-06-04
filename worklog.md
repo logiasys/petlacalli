@@ -262,6 +262,61 @@ Stage Summary:
 ---
 Task ID: 12
 Agent: Main Agent
+Task: Sprint 12 - hardening de autenticacion y readiness local
+
+Work Log:
+- Se retomó Sprint 12 con foco en auth y salida a producción.
+- Se agregaron `src/lib/rate-limit.ts` y `src/lib/request-security.ts` para soporte de rate limiting en memoria, validación de origen y resolución de IP.
+- `src/lib/session-auth.ts` ahora firma la sesión con fingerprint de user-agent, invalida por `updatedAt`, endurece la cookie de sesión y permite invalidación explícita de sesiones.
+- `src/app/api/auth/login/route.ts` quedó con validación de origen, rate limiting por IP+email y creación de sesión atada al request.
+- `src/app/api/auth/logout/route.ts` ahora invalida sesión activa antes de limpiar cookie y deja respuesta estructurada.
+- `src/app/api/auth/session/route.ts`, `src/types/index.ts` y `src/app/page.tsx` se alinearon para no exponer flags sensibles de auth al cliente.
+- Se restauraron dependencias con `npm install`.
+- `npm run build` pasó correctamente el 2026-06-04.
+- `npm run lint` pasó sin errores; quedaron warnings en scripts vendorizados de `.claude/skills` y `.github/skills`.
+- Se actualizó la documentación de sprint y production readiness con 16/47 pts cerrados en Sprint 12.
+
+Stage Summary:
+- Sprint 12 queda en 16/47 pts cerrados
+- Auth quedó más robusta a nivel de sesión, origen y rate limiting
+- La salida a prod sigue bloqueada por identidad real, persistencia productiva y compuertas duras de typecheck/lint scope
+
+---
+Task ID: 26
+Agent: Main Agent
+Task: Sprint 12 - activar compuerta real de TypeScript y build
+
+Work Log:
+- Se auditó `next.config.ts`, `package.json` y `tsconfig.json` para ubicar el bypass de build por `ignoreBuildErrors`.
+- Se ejecutó `npm run typecheck` y se corrigieron errores de tipado reales en:
+- `src/app/api/space-items/route.ts`
+- `src/app/api/telemetry/performance/route.ts`
+- `src/app/page.tsx`
+- `src/app/floating/page.tsx`
+- `src/components/bookmarks/AddBookmarkModal.tsx`
+- `src/components/bookmarks/BookmarkDetailPanel.tsx`
+- `src/components/performance/ClientPerformanceMonitor.tsx`
+- `src/lib/secret-vault.ts`
+- `src/modules/sync/local-repository.ts`
+- `src/types/index.ts`
+- `tsconfig.json`
+- Se agregó `bun-types` al typecheck para soportar `bun:test`.
+- Se eliminó `typescript.ignoreBuildErrors` de `next.config.ts`.
+- Se ajustó `eslint.config.mjs` para excluir bundles vendorizados de skills fuera del código de producto.
+- Validaciones ejecutadas:
+- `npm run typecheck` OK
+- `npm run build` OK con TypeScript activo
+- `npm run lint` OK
+- `npm run verify:core` OK
+- Sprint 12 pasa de 16/47 a 21/47 pts cerrados.
+
+Stage Summary:
+- La compuerta de TypeScript/build ya es real y verificable
+- Quedan dos bloques mayores en Sprint 12: identidad profesional y persistencia productiva
+
+---
+Task ID: 12
+Agent: Main Agent
 Task: Sprint 9 - PWA instalable y base visual por tipo de recurso (capacidad 50 pts)
 
 Work Log:
@@ -568,3 +623,107 @@ Work Log:
 Stage Summary:
 - El repo ya tiene una narrativa técnica coherente y un plan auditado para llegar a producción.
 - Queda pendiente enlazar/publicar el remoto GitHub y decidir si se empuja solo documentación o el snapshot completo del árbol actual.
+
+---
+Task ID: 23
+Agent: Main Agent
+Task: Sprint 12 - groundwork de auth explicita y cierre de rutas sensibles
+
+Work Log:
+- Se usaron dos subagentes `gpt-5.4-mini` para auditorías de bajo costo:
+- permisos/ownership pendientes,
+- blockers de `typecheck/build/release`.
+- Se confirmó que las prioridades inmediatas eran:
+- guest implícito en auth,
+- `export` abierto,
+- `seed` sin guardrails.
+- Se reescribió `src/lib/session-auth.ts` para agregar:
+- `getSessionUser`,
+- `requireSessionUser`,
+- errores tipados de auth/config,
+- allowlist opcional por email,
+- control de self-signup,
+- config runtime visible,
+- endurecimiento de secreto de sesión en producción.
+- `src/app/api/auth/session/route.ts` ya no crea guests de forma implícita y responde `authenticated: false` cuando no hay sesión válida.
+- `src/app/api/auth/login/route.ts` ahora devuelve payload de usuario saneado y respeta errores de auth/config.
+- `src/app/api/export/route.ts` ahora requiere sesión y exporta solo recursos/colecciones del `userId` autenticado.
+- `src/app/api/seed/route.ts` ahora:
+- exige sesión,
+- bloquea uso en producción salvo override explícito,
+- crea colecciones/tags/recursos bajo el `userId` activo.
+- Se actualizó `.env.example` con variables mínimas de auth/seed para endurecimiento progresivo.
+- Se dejó compatibilidad dev en rutas legacy que aún dependen de guest implícito cuando no hay configuración explícita, para no romper el entorno actual antes de propagar el auth gate al resto del producto.
+
+Stage Summary:
+- Sprint 12 queda oficialmente en progreso técnico.
+- El slice de auth/ownership más riesgoso empezó a cerrarse sin romper el flujo dev actual.
+- Sigue pendiente propagar `requireSessionUser` y `401` uniformes al resto de las APIs antes de reclamar puntos completos.
+
+---
+Task ID: 24
+Agent: Main Agent
+Task: Sprint 12 - auth gate en frontend principal
+
+Work Log:
+- Se añadieron contratos de sesion en `src/types/index.ts`:
+- `AuthUser`
+- `AuthRuntimeConfig`
+- `AuthSession`
+- Se creó `src/modules/auth/client.ts` para encapsular:
+- `fetchAuthSession`
+- `loginWithEmail`
+- `logoutSession`
+- Se actualizó `src/app/page.tsx` para:
+- bootstrapear sesion con `/api/auth/session`,
+- bloquear `fetchAllData` hasta tener sesion autenticada,
+- caer a estado `unauthenticated` cuando una API devuelve `Authentication required`,
+- mostrar una pantalla de acceso con formulario de correo/nombre,
+- permitir logout desde la cabecera del workspace.
+- Se mantuvo compatibilidad con el estado actual del backend:
+- en desarrollo, si siguen existiendo rutas legacy con guest implícito, la app no se rompe;
+- en producción, el dashboard ya queda preparado para no cargar datos sin sesión válida.
+
+Stage Summary:
+- El endurecimiento de auth ya cubre backend crítico + puerta de entrada frontend.
+- El siguiente tramo del sprint debe barrer rutas restantes que aún usan `getOrCreateSessionUser`.
+
+Addendum:
+- `src/app/api/capture/route.ts` ahora requiere sesión explícita.
+- `src/app/api/bookmarks/share/route.ts` reenvía la cookie al flujo interno de captura para mantener operativo el share target autenticado.
+
+---
+Task ID: 25
+Agent: Main Agent + subagents
+Task: Sprint 12 - barrido amplio de APIs a auth explicita
+
+Work Log:
+- Se usaron subagentes `gpt-5.4-mini` para:
+- clasificar prioridad de rutas remanentes,
+- endurecer `telemetry/performance` y `bookmarks/check-links`,
+- endurecer `spaces` y `space-items`.
+- Se integró y/o replicó localmente el endurecimiento sobre:
+- `src/app/api/bookmarks/route.ts`
+- `src/app/api/bookmarks/batch/route.ts`
+- `src/app/api/bookmarks/automation/route.ts`
+- `src/app/api/bookmarks/check-links/route.ts`
+- `src/app/api/collections/route.ts`
+- `src/app/api/tags/route.ts`
+- `src/app/api/highlights/route.ts`
+- `src/app/api/spaces/route.ts`
+- `src/app/api/space-items/route.ts`
+- `src/app/api/telemetry/performance/route.ts`
+- `src/app/api/sync/pull/route.ts`
+- `src/app/api/sync/push/route.ts`
+- `src/app/api/sync/backup/route.ts`
+- En todas esas rutas se aplicó el mismo patrón:
+- `requireSessionUser`
+- `getAuthErrorResponse`
+- errores `401/403/503` coherentes
+- observabilidad conservada
+- cookie renovada en respuestas exitosas
+- Se verificó que ya no quedan rutas API activas usando `getOrCreateSessionUser`; el helper queda solo en `src/lib/session-auth.ts` como compatibilidad temporal.
+
+Stage Summary:
+- El backend de Petlacalli quedó casi por completo sobre auth explícita.
+- El frente restante de Sprint 12 ya no es “barrer rutas”, sino cerrar auth profesional y compuertas de build/release.
