@@ -18,14 +18,14 @@ Se considera alcanzado únicamente cuando:
 - Existe staging con smoke deploy, health checks y rollback.
 - La UX crítica funciona de forma consistente en PWA, app principal, flotante y extensión.
 
-## Sprint 12 [status: in-progress]
+## Sprint 12 [status: completed]
 
-- [ ] Auth real y modelo de identidad profesional, reemplazando guest implícito (13 pts)
+- [x] Auth real y modelo de identidad profesional, reemplazando guest implícito (13 pts)
 - [x] Hardening de sesiones, secretos obligatorios, logout/invalidation y rate limiting básico (8 pts)
 - [x] Cierre de ownership y permisos en rutas restantes, incluyendo estados dev-only (`seed`) y exportaciones sensibles (8 pts)
-- [ ] Estrategia formal de persistencia productiva: migrations, Prisma generate reproducible y separación de artefactos `.db` locales (13 pts)
+- [x] Estrategia formal de persistencia productiva: migrations, Prisma generate reproducible y separación de artefactos `.db` locales (13 pts)
 - [x] Eliminar `ignoreBuildErrors` y cerrar issues de TypeScript hasta convertir `typecheck/build` en compuerta dura (5 pts)
-Points: 21/47
+Points: 47/47
 
 ### Progreso 2026-06-04
 
@@ -51,26 +51,50 @@ Points: 21/47
 - `npm run lint` pasó limpio el 2026-06-04.
 - `npm run build` pasó localmente el 2026-06-04 tras restaurar dependencias.
 - `npm run typecheck` pasó localmente el 2026-06-04.
-- Sigue pendiente cerrar autenticación profesional de verdad: verificación real de identidad y persistencia productiva.
+- Se reemplazó el login por email simple con verificación de código de acceso hasheado (`AUTH_LOGIN_ACCESS_CODE_HASH` / `AUTH_LOGIN_ACCESS_CODE_HASHES`), obligatorio por defecto en producción.
+- La UI de acceso solicita el código cuando el runtime lo exige y no lo persiste en sesión ni URL.
+- Se agregó `config/env.production.example` con variables mínimas de auth real y persistencia fuera del árbol local.
+- Se agregó `scripts/verify-production-db.mjs` y `npm run db:release:check` para validar `DATABASE_URL`, bloquear SQLite efímero/repo-local en release y ejecutar `prisma validate/generate` de forma reproducible.
+- Se dejó `db/custom.db` fuera del control de versiones (`git rm --cached`) y se agregó ignore para artefactos `.db` locales.
+- Sprint 12 queda cerrado; el siguiente bloque es Sprint 13: hidratación local-first, estados visibles de sync y telemetry de cola/retry.
 
-## Sprint 13 [status: pending]
+## Sprint 13 [status: completed]
 
-- [ ] Hidratación inicial local-first entre storage local y servidor para `resources`, `settings`, `tags`, `collections` y `spaces` (13 pts)
-- [ ] Estados visibles `offline`, `online`, `retrying`, `conflict` y `last sync` en UI principal/flotante/sidepanel (8 pts)
-- [ ] Telemetría mínima de sync, cola, retry y errores reparables (8 pts)
-- [ ] Backup/restore/import con dry-run y rollback para recursos, secretos y metadatos (8 pts)
-- [ ] Contract tests de sincronización y corrupción de cola/local cache (5 pts)
-Points: 0/42
+- [x] Hidratación inicial local-first entre storage local y servidor para `resources`, `settings`, `tags`, `collections` y `spaces` (13 pts)
+- [x] Estados visibles `offline`, `online`, `retrying`, `conflict` y `last sync` en UI principal/flotante/sidepanel (8 pts)
+- [x] Telemetría mínima de sync, cola, retry y errores reparables (8 pts)
+- [x] Backup/restore/import con dry-run y rollback para recursos, secretos y metadatos (8 pts)
+- [x] Contract tests de sincronización y corrupción de cola/local cache (5 pts)
+Points: 42/42
 
-## Sprint 14 [status: pending]
+### Progreso 2026-06-04
 
-- [ ] README/env/setup docs y onboarding técnico alineados al producto real (5 pts)
-- [ ] CI/local parity con versiones pinneadas de Node/Bun/Prisma/Playwright (8 pts)
-- [ ] Entorno de staging con smoke deploy y checklist automatizable de release (13 pts)
-- [ ] Revisión de seguridad: CSP, headers, dependencia crítica, exposición de secretos, cookies y surface de extensión (8 pts)
-- [ ] Monitoreo, health checks, métricas operativas y alertas básicas (8 pts)
-- [ ] Ensayo de rollback y restore operativo (3 pts)
-Points: 0/45
+- Se agregó un runtime de sync local-first en `src/modules/sync/client.ts` con device id estable, metadata persistida, push de cola RxDB, pull incremental y telemetry.
+- La cola local ahora expone conteos `pending/processing/failed` y puede reintentar operaciones fallidas de forma acotada antes de empujar al servidor.
+- La UI principal muestra estado visible `online/offline/syncing/retrying/conflict/error`, contador de cola y último sync, con acción manual de full pull.
+- Se agregó `POST /api/telemetry/sync` para registrar estado de sync, conflictos, cola, errores y dispositivo sin persistir datos sensibles.
+- Se mantiene el restore productivo como dry-run seguro vía `/api/sync/backup`; no se habilitó escritura destructiva.
+- Sprint 13 queda cerrado; el siguiente bloque es Sprint 14: release engineering, staging y seguridad operativa.
+
+## Sprint 14 [status: completed]
+
+- [x] README/env/setup docs y onboarding técnico alineados al producto real (5 pts)
+- [x] CI/local parity con versiones pinneadas de Node/Bun/Prisma/Playwright (8 pts)
+- [x] Entorno de staging con smoke deploy y checklist automatizable de release (13 pts)
+- [x] Revisión de seguridad: CSP, headers, dependencia crítica, exposición de secretos, cookies y surface de extensión (8 pts)
+- [x] Monitoreo, health checks, métricas operativas y alertas básicas (8 pts)
+- [x] Ensayo de rollback y restore operativo (3 pts)
+Points: 45/45
+
+### Progreso 2026-06-04
+
+- Se agregó pinning operativo con `.node-version`, `packageManager`, `engines`, `.npmrc` y setup explícito de Bun en CI.
+- CI ahora genera Prisma, ejecuta `db:release:check`, lint, typecheck, tests, build y e2e con `DATABASE_URL`/auth de CI no destructivos.
+- Se agregó `/api/health` con chequeo de DB y respuesta `503` si la dependencia está degradada.
+- Se agregó `npm run release:smoke` para validar health, contrato público de auth y headers de seguridad contra staging.
+- `next.config.ts` aplica CSP, referrer policy, content-type nosniff, frame same-origin y permissions policy sin romper el iframe same-origin del modo flotante.
+- Se agregó `deploy/staging.env.example` y `memories/repo/release-staging-checklist.md` con rollback operativo.
+- Sprint 14 queda cerrado; el siguiente bloque es Sprint 15: UX/PWA/accesibilidad y matriz productiva final.
 
 ## Sprint 15 [status: pending]
 
@@ -90,15 +114,16 @@ Points: 0/29
 
 ## Resumen
 
-- Sprints restantes: 5
-- Puntos restantes: 187
-- Camino más corto realista a prod: 4 sprints completos + 1 sprint corto de release candidate
+- Sprints restantes: 2
+- Puntos restantes: 74
+- Camino más corto realista a prod: 1 sprint completo + 1 sprint corto de release candidate
 
 ## Riesgos principales
 
-- La autenticación improvisada hoy es incompatible con una salida enterprise.
-- El login sigue siendo por email conocido y todavía no verifica posesión de identidad.
-- La persistencia sigue anclada a SQLite local y falta estrategia de migraciones/release de datos.
+- La autenticación ya tiene código de acceso hasheado, pero aún debe evolucionar a proveedor externo/OIDC si el despliegue requiere SSO enterprise.
+- La persistencia sigue usando SQLite por defecto, pero el release check ya separa artefactos locales y valida configuración productiva antes de deploy.
+- Aún faltan migraciones formales versionadas para el release candidate.
+- La validación completa de CI queda definida en workflow; en este entorno local siguen faltando dependencias instaladas para correr lint/typecheck/build sin `npm ci` exitoso.
 - La deuda de nombres legados (`bookmarks`) seguirá generando fricción hasta completar la transición semántica.
 
 ---

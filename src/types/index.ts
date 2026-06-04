@@ -221,6 +221,7 @@ export interface AuthUser {
 export interface AuthRuntimeConfig {
   allowlistConfigured: boolean;
   selfSignupEnabled: boolean;
+  accessCodeRequired: boolean;
 }
 
 export interface AuthSession {

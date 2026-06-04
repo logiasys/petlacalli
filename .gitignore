@@ -56,3 +56,8 @@ public/downloads/*.zip
 prisma/db/*.db
 impole
 import
+
+# local database artifacts
+/db/*.db
+/db/*.db-*
+!/db/.gitkeep

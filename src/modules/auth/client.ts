@@ -5,7 +5,7 @@ export async function fetchAuthSession() {
   return requestJson<ApiResponse<AuthSession>>('/api/auth/session');
 }
 
-export async function loginWithEmail(payload: { email: string; name?: string }) {
+export async function loginWithEmail(payload: { email: string; name?: string; accessCode?: string }) {
   return requestJson<ApiResponse<{ authenticated: boolean; user: AuthSession['user'] }>>('/api/auth/login', {
     method: 'POST',
     body: payload,

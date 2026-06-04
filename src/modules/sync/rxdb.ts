@@ -467,6 +467,44 @@ export async function listPendingSyncOperations(limit = 200) {
   return docs.map((doc) => doc.toJSON());
 }
 
+
+export async function listSyncQueueStats() {
+  const database = await getLocalDatabase();
+  const docs = await database.syncQueue.find().exec();
+  return docs.reduce(
+    (stats, doc) => {
+      const status = doc.get('status');
+      stats.total += 1;
+      if (status === 'pending') stats.pending += 1;
+      if (status === 'processing') stats.processing += 1;
+      if (status === 'failed') stats.failed += 1;
+      return stats;
+    },
+    { total: 0, pending: 0, processing: 0, failed: 0 }
+  );
+}
+
+export async function resetFailedSyncOperationsForRetry(maxAttempts = 5) {
+  const database = await getLocalDatabase();
+  const docs = await database.syncQueue
+    .find({
+      selector: { status: 'failed' },
+      sort: [{ updatedAt: 'asc' }],
+      limit: 100,
+    })
+    .exec();
+
+  await Promise.all(
+    docs.map((doc) => {
+      if (doc.get('attempts') >= maxAttempts) return Promise.resolve();
+      return doc.patch({
+        status: 'pending',
+        updatedAt: new Date().toISOString(),
+      });
+    })
+  );
+}
+
 export async function markSyncOperationFailed(id: string, error: string) {
   const database = await getLocalDatabase();
   const doc = await database.syncQueue.findOne(id).exec();

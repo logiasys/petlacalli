@@ -9,7 +9,14 @@ on:
 jobs:
   quality:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
+    env:
+      CI: true
+      DATABASE_URL: file:/tmp/petlacalli-ci.db
+      AUTH_SESSION_SECRET: ci-session-secret-replace-in-real-deploys
+      AUTH_ALLOW_GUEST_SESSIONS: 'false'
+      AUTH_ALLOW_SELF_SIGNUP: 'true'
+      AUTH_REQUIRE_ACCESS_CODE: 'false'
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -17,11 +24,22 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version-file: '.node-version'
           cache: 'npm'
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.2.14'
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Generate Prisma client
+        run: npm run db:generate
+
+      - name: Release DB guard
+        run: npm run db:release:check
 
       - name: Lint
         run: npm run lint
@@ -40,12 +58,10 @@ jobs:
 
       - name: E2E smoke
         env:
-          CI: true
           PLAYWRIGHT_BASE_URL: http://127.0.0.1:3001
         run: npm run test:e2e
 
       - name: E2E production matrix
         env:
-          CI: true
           PLAYWRIGHT_BASE_URL: http://127.0.0.1:3001
         run: npm run test:e2e:matrix

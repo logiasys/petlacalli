@@ -17,7 +17,7 @@ export async function POST(request: NextRequest) {
       return respondJson(ctx, { success: false, error: 'Untrusted origin' }, { status: 403 });
     }
 
-    const body = (await request.json().catch(() => ({}))) as { email?: string; name?: string };
+    const body = (await request.json().catch(() => ({}))) as { email?: string; name?: string; accessCode?: string };
     if (!body.email || !body.email.trim()) {
       return respondJson(ctx, { success: false, error: 'Email is required' }, { status: 400 });
     }
@@ -45,7 +45,12 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { user, sessionToken } = await createSessionForUser(request, normalizedEmail, body.name || null);
+    const { user, sessionToken } = await createSessionForUser(
+      request,
+      normalizedEmail,
+      body.name || null,
+      body.accessCode || null
+    );
     const response = respondJson(ctx, {
       success: true,
       data: {
