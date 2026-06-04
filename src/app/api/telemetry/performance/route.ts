@@ -1,5 +1,5 @@
 import { NextRequest } from 'next/server';
-import { applySessionCookie, getOrCreateSessionUser } from '@/lib/session-auth';
+import { applySessionCookie, getAuthErrorResponse, requireSessionUser } from '@/lib/session-auth';
 import { createApiRequestContext, logApiError, logApiInfo, respondJson } from '@/lib/observability';
 
 type PerformanceMetricPayload = {
@@ -11,23 +11,23 @@ type PerformanceMetricPayload = {
   ts?: unknown;
 };
 
-function isFiniteNumber(value: unknown) {
+function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value);
 }
 
 export async function POST(request: NextRequest) {
   const ctx = createApiRequestContext(request, '/api/telemetry/performance');
   try {
-    const { user, sessionToken } = await getOrCreateSessionUser(request);
+    const { user, sessionToken } = await requireSessionUser(request);
     const body = (await request.json().catch(() => ({}))) as PerformanceMetricPayload;
 
     const metric = typeof body.metric === 'string' ? body.metric.trim() : '';
-    const valueMs = body.valueMs;
-    const budgetMs = body.budgetMs;
+    const valueMs = isFiniteNumber(body.valueMs) ? body.valueMs : null;
+    const budgetMs = isFiniteNumber(body.budgetMs) ? body.budgetMs : null;
     const degraded = typeof body.degraded === 'boolean' ? body.degraded : false;
     const path = typeof body.path === 'string' ? body.path : '';
 
-    if (!metric || !isFiniteNumber(valueMs) || !isFiniteNumber(budgetMs)) {
+    if (!metric || valueMs === null || budgetMs === null) {
       const badResponse = respondJson(
         ctx,
         { success: false, error: 'Invalid telemetry payload' },
@@ -55,6 +55,11 @@ export async function POST(request: NextRequest) {
     applySessionCookie(response, sessionToken);
     return response;
   } catch (error) {
+    const authError = getAuthErrorResponse(error);
+    if (authError) {
+      logApiError(ctx, 'telemetry.performance.denied', error);
+      return respondJson(ctx, { success: false, error: authError.message }, { status: authError.status });
+    }
     logApiError(ctx, 'telemetry.performance.failed', error);
     return respondJson(
       ctx,

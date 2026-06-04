@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { db } from '@/lib/db';
-import { applySessionCookie, getOrCreateSessionUser } from '@/lib/session-auth';
+import { applySessionCookie, getAuthErrorResponse, requireSessionUser } from '@/lib/session-auth';
 import { createApiRequestContext, logApiError, logApiInfo, respondJson } from '@/lib/observability';
 
 type SyncEntityType = 'resource' | 'collection' | 'tag' | 'space' | 'space-item' | 'settings';
@@ -59,7 +59,7 @@ async function getOwnedCurrentUpdatedAt(entityType: SyncEntityType, entityId: st
 export async function POST(request: NextRequest) {
   const ctx = createApiRequestContext(request, '/api/sync/push');
   try {
-    const { user, sessionToken } = await getOrCreateSessionUser(request);
+    const { user, sessionToken } = await requireSessionUser(request);
     const body = await request.json().catch(() => null);
     const events = (body?.events || []) as PushEvent[];
     if (!Array.isArray(events)) {
@@ -117,6 +117,11 @@ export async function POST(request: NextRequest) {
     });
     return response;
   } catch (error) {
+    const authError = getAuthErrorResponse(error);
+    if (authError) {
+      logApiError(ctx, 'sync.push.denied', error);
+      return respondJson(ctx, { error: authError.message }, { status: authError.status });
+    }
     logApiError(ctx, 'sync.push.failed', error);
     return respondJson(ctx, { error: 'Failed to process sync push' }, { status: 500 });
   }

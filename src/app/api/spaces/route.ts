@@ -1,13 +1,17 @@
 import { NextRequest } from 'next/server';
 import { db } from '@/lib/db';
-import { applySessionCookie, getOrCreateSessionUser } from '@/lib/session-auth';
+import {
+  applySessionCookie,
+  getAuthErrorResponse,
+  requireSessionUser,
+} from '@/lib/session-auth';
 import { createApiRequestContext, logApiError, logApiInfo, respondJson } from '@/lib/observability';
 
 // GET /api/spaces - List all context spaces for current session user
 export async function GET(request: NextRequest) {
   const ctx = createApiRequestContext(request, '/api/spaces');
   try {
-    const { user, sessionToken } = await getOrCreateSessionUser(request);
+    const { user, sessionToken } = await requireSessionUser(request);
 
     const spaces = await db.space.findMany({
       where: { userId: user.id },
@@ -31,6 +35,11 @@ export async function GET(request: NextRequest) {
     logApiInfo(ctx, 'spaces.list.success', { total: spaces.length, userId: user.id });
     return response;
   } catch (error) {
+    const authError = getAuthErrorResponse(error);
+    if (authError) {
+      logApiError(ctx, 'spaces.list.denied', error);
+      return respondJson(ctx, { success: false, error: authError.message }, { status: authError.status });
+    }
     logApiError(ctx, 'spaces.list.failed', error);
     return respondJson(
       ctx,
@@ -44,7 +53,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const ctx = createApiRequestContext(request, '/api/spaces');
   try {
-    const { user, sessionToken } = await getOrCreateSessionUser(request);
+    const { user, sessionToken } = await requireSessionUser(request);
     const body = await request.json();
     const { name, description, graph, color } = body;
 
@@ -83,6 +92,11 @@ export async function POST(request: NextRequest) {
     logApiInfo(ctx, 'spaces.create.success', { spaceId: space.id, userId: user.id });
     return response;
   } catch (error) {
+    const authError = getAuthErrorResponse(error);
+    if (authError) {
+      logApiError(ctx, 'spaces.create.denied', error);
+      return respondJson(ctx, { success: false, error: authError.message }, { status: authError.status });
+    }
     logApiError(ctx, 'spaces.create.failed', error);
     return respondJson(
       ctx,
@@ -96,7 +110,7 @@ export async function POST(request: NextRequest) {
 export async function PUT(request: NextRequest) {
   const ctx = createApiRequestContext(request, '/api/spaces');
   try {
-    const { user, sessionToken } = await getOrCreateSessionUser(request);
+    const { user, sessionToken } = await requireSessionUser(request);
     const body = await request.json();
     const { id, ...data } = body;
 
@@ -145,6 +159,11 @@ export async function PUT(request: NextRequest) {
     logApiInfo(ctx, 'spaces.update.success', { spaceId: id, userId: user.id });
     return response;
   } catch (error) {
+    const authError = getAuthErrorResponse(error);
+    if (authError) {
+      logApiError(ctx, 'spaces.update.denied', error);
+      return respondJson(ctx, { success: false, error: authError.message }, { status: authError.status });
+    }
     logApiError(ctx, 'spaces.update.failed', error);
     return respondJson(
       ctx,
@@ -158,7 +177,7 @@ export async function PUT(request: NextRequest) {
 export async function DELETE(request: NextRequest) {
   const ctx = createApiRequestContext(request, '/api/spaces');
   try {
-    const { user, sessionToken } = await getOrCreateSessionUser(request);
+    const { user, sessionToken } = await requireSessionUser(request);
     const id = request.nextUrl.searchParams.get('id');
 
     if (!id) {
@@ -197,6 +216,11 @@ export async function DELETE(request: NextRequest) {
     logApiInfo(ctx, 'spaces.delete.success', { spaceId: id, userId: user.id });
     return response;
   } catch (error) {
+    const authError = getAuthErrorResponse(error);
+    if (authError) {
+      logApiError(ctx, 'spaces.delete.denied', error);
+      return respondJson(ctx, { success: false, error: authError.message }, { status: authError.status });
+    }
     logApiError(ctx, 'spaces.delete.failed', error);
     return respondJson(
       ctx,

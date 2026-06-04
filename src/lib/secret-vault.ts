@@ -50,7 +50,7 @@ function toBase64(bytes: Uint8Array) {
 
 function fromBase64(value: string) {
   if (typeof Buffer !== 'undefined') {
-    return new Uint8Array(Buffer.from(value, 'base64'));
+    return Uint8Array.from(Buffer.from(value, 'base64'));
   }
 
   const binary = atob(value);
@@ -108,10 +108,11 @@ async function importPassphrase(passphrase: string) {
 
 async function deriveAesKey(passphrase: string, salt: Uint8Array, iterations: number) {
   const baseKey = await importPassphrase(passphrase);
+  const normalizedSalt = Uint8Array.from(salt);
   return getCrypto().subtle.deriveKey(
     {
       name: 'PBKDF2',
-      salt,
+      salt: normalizedSalt,
       iterations,
       hash: 'SHA-256',
     },

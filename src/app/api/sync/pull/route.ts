@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { db } from '@/lib/db';
-import { applySessionCookie, getOrCreateSessionUser } from '@/lib/session-auth';
+import { applySessionCookie, getAuthErrorResponse, requireSessionUser } from '@/lib/session-auth';
 import { createApiRequestContext, logApiError, logApiInfo, respondJson } from '@/lib/observability';
 
 function toDateOrNull(value: string | null) {
@@ -13,7 +13,7 @@ function toDateOrNull(value: string | null) {
 export async function GET(request: NextRequest) {
   const ctx = createApiRequestContext(request, '/api/sync/pull');
   try {
-    const { user, sessionToken } = await getOrCreateSessionUser(request);
+    const { user, sessionToken } = await requireSessionUser(request);
     const { searchParams } = new URL(request.url);
     const updatedSinceRaw = searchParams.get('updatedSince');
     const updatedSince = toDateOrNull(updatedSinceRaw);
@@ -101,6 +101,11 @@ export async function GET(request: NextRequest) {
     logApiInfo(ctx, 'sync.pull.success', { userId: user.id, updatedSince: updatedSince?.toISOString() ?? null });
     return response;
   } catch (error) {
+    const authError = getAuthErrorResponse(error);
+    if (authError) {
+      logApiError(ctx, 'sync.pull.denied', error);
+      return respondJson(ctx, { error: authError.message }, { status: authError.status });
+    }
     logApiError(ctx, 'sync.pull.failed', error);
     return respondJson(ctx, { error: 'Failed to pull sync data' }, { status: 500 });
   }

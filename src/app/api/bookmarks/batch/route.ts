@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { db } from '@/lib/db';
-import { applySessionCookie, getOrCreateSessionUser } from '@/lib/session-auth';
+import { applySessionCookie, getAuthErrorResponse, requireSessionUser } from '@/lib/session-auth';
 import { createApiRequestContext, logApiError, logApiInfo, respondJson } from '@/lib/observability';
 import { findOrCreateUserTag, normalizeUserTagName } from '@/lib/user-tags';
 
@@ -8,7 +8,7 @@ import { findOrCreateUserTag, normalizeUserTagName } from '@/lib/user-tags';
 export async function POST(request: NextRequest) {
   const ctx = createApiRequestContext(request, '/api/bookmarks/batch');
   try {
-    const { user, sessionToken } = await getOrCreateSessionUser(request);
+    const { user, sessionToken } = await requireSessionUser(request);
     const body = await request.json();
     const { ids, action, value } = body;
 
@@ -185,6 +185,11 @@ export async function POST(request: NextRequest) {
     logApiInfo(ctx, 'batch.completed', { action, affected, totalIds: ids.length });
     return response;
   } catch (error) {
+    const authError = getAuthErrorResponse(error);
+    if (authError) {
+      logApiError(ctx, 'batch.denied', error);
+      return respondJson(ctx, { success: false, error: authError.message }, { status: authError.status });
+    }
     logApiError(ctx, 'batch.failed', error);
     return respondJson(
       ctx,

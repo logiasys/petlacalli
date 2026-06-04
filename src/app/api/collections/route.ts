@@ -1,13 +1,13 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest } from 'next/server';
 import { db } from '@/lib/db';
-import { applySessionCookie, getOrCreateSessionUser } from '@/lib/session-auth';
+import { applySessionCookie, getAuthErrorResponse, requireSessionUser } from '@/lib/session-auth';
 import { createApiRequestContext, logApiError, logApiInfo, respondJson } from '@/lib/observability';
 
 // GET /api/collections - List all collections
 export async function GET(request: NextRequest) {
   const ctx = createApiRequestContext(request, '/api/collections');
   try {
-    const { user, sessionToken } = await getOrCreateSessionUser(request);
+    const { user, sessionToken } = await requireSessionUser(request);
     const searchParams = request.nextUrl.searchParams;
     const includeBookmarks = searchParams.get('includeBookmarks') === 'true';
 
@@ -54,6 +54,11 @@ export async function GET(request: NextRequest) {
     logApiInfo(ctx, 'collections.list.success', { total: transformed.length });
     return response;
   } catch (error) {
+    const authError = getAuthErrorResponse(error);
+    if (authError) {
+      logApiError(ctx, 'collections.list.denied', error);
+      return respondJson(ctx, { success: false, error: authError.message }, { status: authError.status });
+    }
     logApiError(ctx, 'collections.list.failed', error);
     return respondJson(
       ctx,
@@ -67,7 +72,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const ctx = createApiRequestContext(request, '/api/collections');
   try {
-    const { user, sessionToken } = await getOrCreateSessionUser(request);
+    const { user, sessionToken } = await requireSessionUser(request);
     const body = await request.json();
     const { name, description, icon, color, parentId, isPublic } = body;
 
@@ -111,6 +116,11 @@ export async function POST(request: NextRequest) {
     logApiInfo(ctx, 'collections.create.success', { collectionId: collection.id });
     return response;
   } catch (error) {
+    const authError = getAuthErrorResponse(error);
+    if (authError) {
+      logApiError(ctx, 'collections.create.denied', error);
+      return respondJson(ctx, { success: false, error: authError.message }, { status: authError.status });
+    }
     logApiError(ctx, 'collections.create.failed', error);
     return respondJson(
       ctx,
@@ -124,7 +134,7 @@ export async function POST(request: NextRequest) {
 export async function PUT(request: NextRequest) {
   const ctx = createApiRequestContext(request, '/api/collections');
   try {
-    const { user, sessionToken } = await getOrCreateSessionUser(request);
+    const { user, sessionToken } = await requireSessionUser(request);
     const body = await request.json();
     const { id, ...data } = body;
 
@@ -165,6 +175,11 @@ export async function PUT(request: NextRequest) {
     logApiInfo(ctx, 'collections.update.success', { collectionId: id });
     return response;
   } catch (error) {
+    const authError = getAuthErrorResponse(error);
+    if (authError) {
+      logApiError(ctx, 'collections.update.denied', error);
+      return respondJson(ctx, { success: false, error: authError.message }, { status: authError.status });
+    }
     logApiError(ctx, 'collections.update.failed', error);
     return respondJson(
       ctx,
@@ -178,7 +193,7 @@ export async function PUT(request: NextRequest) {
 export async function DELETE(request: NextRequest) {
   const ctx = createApiRequestContext(request, '/api/collections');
   try {
-    const { user, sessionToken } = await getOrCreateSessionUser(request);
+    const { user, sessionToken } = await requireSessionUser(request);
     const searchParams = request.nextUrl.searchParams;
     const id = searchParams.get('id');
     const deleteBookmarks = searchParams.get('deleteBookmarks') === 'true';
@@ -244,6 +259,11 @@ export async function DELETE(request: NextRequest) {
     logApiInfo(ctx, 'collections.delete.success', { collectionId: id, deleteBookmarks });
     return response;
   } catch (error) {
+    const authError = getAuthErrorResponse(error);
+    if (authError) {
+      logApiError(ctx, 'collections.delete.denied', error);
+      return respondJson(ctx, { success: false, error: authError.message }, { status: authError.status });
+    }
     logApiError(ctx, 'collections.delete.failed', error);
     return respondJson(
       ctx,

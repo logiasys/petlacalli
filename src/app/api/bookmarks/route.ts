@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { db, ensureDbReady } from '@/lib/db';
 import { Prisma } from '@prisma/client';
-import { applySessionCookie, getOrCreateSessionUser } from '@/lib/session-auth';
+import { applySessionCookie, getAuthErrorResponse, requireSessionUser } from '@/lib/session-auth';
 import { createApiRequestContext, logApiError, logApiInfo, respondJson } from '@/lib/observability';
 import { inferResourceProperties, parseResourceProperties, serializeResourceProperties } from '@/modules/resources/properties';
 import { findOrCreateUserTag } from '@/lib/user-tags';
@@ -42,7 +42,7 @@ export async function GET(request: NextRequest) {
   const ctx = createApiRequestContext(request, '/api/bookmarks');
   try {
     await ensureDbReady();
-    const { user, sessionToken } = await getOrCreateSessionUser(request);
+    const { user, sessionToken } = await requireSessionUser(request);
     const searchParams = request.nextUrl.searchParams;
     const collectionId = searchParams.get('collectionId');
     const isFavorite = searchParams.get('isFavorite');
@@ -145,6 +145,11 @@ export async function GET(request: NextRequest) {
     logApiInfo(ctx, 'bookmarks.list.success', { total });
     return response;
   } catch (error) {
+    const authError = getAuthErrorResponse(error);
+    if (authError) {
+      logApiError(ctx, 'bookmarks.list.denied', error);
+      return respondJson(ctx, { success: false, error: authError.message }, { status: authError.status });
+    }
     logApiError(ctx, 'bookmarks.list.failed', error);
     return respondJson(
       ctx,
@@ -159,7 +164,7 @@ export async function POST(request: NextRequest) {
   const ctx = createApiRequestContext(request, '/api/bookmarks');
   try {
     await ensureDbReady();
-    const { user, sessionToken } = await getOrCreateSessionUser(request);
+    const { user, sessionToken } = await requireSessionUser(request);
     const body = await request.json();
     const {
       url,
@@ -270,6 +275,11 @@ export async function POST(request: NextRequest) {
     logApiInfo(ctx, 'bookmarks.create.success', { bookmarkId: transformedBookmark.id });
     return response;
   } catch (error) {
+    const authError = getAuthErrorResponse(error);
+    if (authError) {
+      logApiError(ctx, 'bookmarks.create.denied', error);
+      return respondJson(ctx, { success: false, error: authError.message }, { status: authError.status });
+    }
     logApiError(ctx, 'bookmarks.create.failed', error);
     return respondJson(
       ctx,
@@ -284,7 +294,7 @@ export async function PUT(request: NextRequest) {
   const ctx = createApiRequestContext(request, '/api/bookmarks');
   try {
     await ensureDbReady();
-    const { user, sessionToken } = await getOrCreateSessionUser(request);
+    const { user, sessionToken } = await requireSessionUser(request);
     const body = await request.json();
     const { id, ...data } = body;
 
@@ -407,6 +417,11 @@ export async function PUT(request: NextRequest) {
     logApiInfo(ctx, 'bookmarks.update.success', { bookmarkId: id });
     return response;
   } catch (error) {
+    const authError = getAuthErrorResponse(error);
+    if (authError) {
+      logApiError(ctx, 'bookmarks.update.denied', error);
+      return respondJson(ctx, { success: false, error: authError.message }, { status: authError.status });
+    }
     logApiError(ctx, 'bookmarks.update.failed', error);
     return respondJson(
       ctx,
@@ -421,7 +436,7 @@ export async function DELETE(request: NextRequest) {
   const ctx = createApiRequestContext(request, '/api/bookmarks');
   try {
     await ensureDbReady();
-    const { user, sessionToken } = await getOrCreateSessionUser(request);
+    const { user, sessionToken } = await requireSessionUser(request);
     const searchParams = request.nextUrl.searchParams;
     const id = searchParams.get('id');
 
@@ -471,6 +486,11 @@ export async function DELETE(request: NextRequest) {
     logApiInfo(ctx, 'bookmarks.delete.success', { bookmarkId: id });
     return response;
   } catch (error) {
+    const authError = getAuthErrorResponse(error);
+    if (authError) {
+      logApiError(ctx, 'bookmarks.delete.denied', error);
+      return respondJson(ctx, { success: false, error: authError.message }, { status: authError.status });
+    }
     logApiError(ctx, 'bookmarks.delete.failed', error);
     return respondJson(
       ctx,

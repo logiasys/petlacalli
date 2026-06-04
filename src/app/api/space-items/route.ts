@@ -1,9 +1,25 @@
 import { NextRequest } from 'next/server';
+import type { Prisma } from '@prisma/client';
 import { db } from '@/lib/db';
-import { applySessionCookie, getOrCreateSessionUser } from '@/lib/session-auth';
+import {
+  applySessionCookie,
+  getAuthErrorResponse,
+  requireSessionUser,
+} from '@/lib/session-auth';
 import { createApiRequestContext, logApiError, logApiInfo, respondJson } from '@/lib/observability';
 
-type SpaceItemWithRelations = Awaited<ReturnType<typeof db.spaceItem.findFirst>>;
+type SpaceItemWithRelations = Prisma.SpaceItemGetPayload<{
+  include: {
+    resource: {
+      include: {
+        tags: {
+          include: { tag: true };
+        };
+        collection: true;
+      };
+    };
+  };
+}>;
 
 function transformItem(item: SpaceItemWithRelations) {
   if (!item) return null;
@@ -29,7 +45,7 @@ async function getOwnedSpace(spaceId: string, userId: string) {
 export async function GET(request: NextRequest) {
   const ctx = createApiRequestContext(request, '/api/space-items');
   try {
-    const { user, sessionToken } = await getOrCreateSessionUser(request);
+    const { user, sessionToken } = await requireSessionUser(request);
     const spaceId = request.nextUrl.searchParams.get('spaceId');
 
     if (!spaceId) {
@@ -76,6 +92,11 @@ export async function GET(request: NextRequest) {
     logApiInfo(ctx, 'spaceItems.list.success', { total: items.length, spaceId, userId: user.id });
     return response;
   } catch (error) {
+    const authError = getAuthErrorResponse(error);
+    if (authError) {
+      logApiError(ctx, 'spaceItems.list.denied', error);
+      return respondJson(ctx, { success: false, error: authError.message }, { status: authError.status });
+    }
     logApiError(ctx, 'spaceItems.list.failed', error);
     return respondJson(
       ctx,
@@ -89,7 +110,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const ctx = createApiRequestContext(request, '/api/space-items');
   try {
-    const { user, sessionToken } = await getOrCreateSessionUser(request);
+    const { user, sessionToken } = await requireSessionUser(request);
     const body = await request.json();
     const {
       spaceId,
@@ -158,7 +179,7 @@ export async function POST(request: NextRequest) {
 
       const totalItems = await db.spaceItem.count({ where: { spaceId } });
       const idsToCreate = ownedResourceIds.filter((id) => !existingBookmarkIds.has(id));
-      const createdItems = [];
+      const createdItems: Array<ReturnType<typeof transformItem>> = [];
 
       for (let index = 0; index < idsToCreate.length; index += 1) {
         const resourceId = idsToCreate[index];
@@ -335,6 +356,11 @@ export async function POST(request: NextRequest) {
     logApiInfo(ctx, 'spaceItems.createCanvas.success', { kind: normalizedKind, spaceId, userId: user.id });
     return response;
   } catch (error) {
+    const authError = getAuthErrorResponse(error);
+    if (authError) {
+      logApiError(ctx, 'spaceItems.create.denied', error);
+      return respondJson(ctx, { success: false, error: authError.message }, { status: authError.status });
+    }
     logApiError(ctx, 'spaceItems.create.failed', error);
     return respondJson(
       ctx,
@@ -348,7 +374,7 @@ export async function POST(request: NextRequest) {
 export async function PUT(request: NextRequest) {
   const ctx = createApiRequestContext(request, '/api/space-items');
   try {
-    const { user, sessionToken } = await getOrCreateSessionUser(request);
+    const { user, sessionToken } = await requireSessionUser(request);
     const body = await request.json();
     const { id, ...data } = body as { id?: string; bookmarkId?: string; spaceId?: string; [key: string]: unknown };
 
@@ -432,6 +458,11 @@ export async function PUT(request: NextRequest) {
     logApiInfo(ctx, 'spaceItems.update.success', { itemId: id, userId: user.id });
     return response;
   } catch (error) {
+    const authError = getAuthErrorResponse(error);
+    if (authError) {
+      logApiError(ctx, 'spaceItems.update.denied', error);
+      return respondJson(ctx, { success: false, error: authError.message }, { status: authError.status });
+    }
     logApiError(ctx, 'spaceItems.update.failed', error);
     return respondJson(
       ctx,
@@ -445,7 +476,7 @@ export async function PUT(request: NextRequest) {
 export async function DELETE(request: NextRequest) {
   const ctx = createApiRequestContext(request, '/api/space-items');
   try {
-    const { user, sessionToken } = await getOrCreateSessionUser(request);
+    const { user, sessionToken } = await requireSessionUser(request);
     const id = request.nextUrl.searchParams.get('id');
 
     if (!id) {
@@ -487,6 +518,11 @@ export async function DELETE(request: NextRequest) {
     logApiInfo(ctx, 'spaceItems.delete.success', { itemId: id, userId: user.id });
     return response;
   } catch (error) {
+    const authError = getAuthErrorResponse(error);
+    if (authError) {
+      logApiError(ctx, 'spaceItems.delete.denied', error);
+      return respondJson(ctx, { success: false, error: authError.message }, { status: authError.status });
+    }
     logApiError(ctx, 'spaceItems.delete.failed', error);
     return respondJson(
       ctx,

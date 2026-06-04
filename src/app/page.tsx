@@ -24,9 +24,12 @@ import {
   Star,
   FolderOpen,
   Tag as TagIcon,
+  LogOut,
+  ShieldCheck,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import {
   Select,
   SelectContent,
@@ -62,6 +65,7 @@ import { useShortcutPreferences } from '@/hooks/use-shortcut-preferences';
 import { matchesShortcut, sanitizeShortcutMap, type ShortcutActionId, type ShortcutMap } from '@/lib/shortcuts';
 import { SecretVaultProvider } from '@/components/vault/SecretVaultProvider';
 import { VaultHardeningDialog } from '@/components/vault/VaultHardeningDialog';
+import { fetchAuthSession, loginWithEmail, logoutSession } from '@/modules/auth/client';
 import {
   createResource,
   createCollection,
@@ -92,6 +96,7 @@ import { migrateLegacySyncQueue } from '@/modules/sync/rxdb';
 
 import type {
   Collection,
+  AuthSession,
   Resource,
   ResourceInput,
   ResourceMetadata,
@@ -121,6 +126,13 @@ interface SyncConflictView {
   reason: string;
 }
 
+type AuthStatus = 'checking' | 'authenticated' | 'unauthenticated';
+
+const DEFAULT_AUTH_CONFIG: AuthSession['config'] = {
+  allowlistConfigured: false,
+  selfSignupEnabled: false,
+};
+
 const RESOURCE_TYPE_LABELS: Record<string, string> = {
   all: 'Todos',
   link: 'Enlace',
@@ -148,6 +160,11 @@ export default function BookmarkVaultPage() {
   const [spaces, setSpaces] = React.useState<Space[]>([]);
   const [spaceItems, setSpaceItems] = React.useState<SpaceItem[]>([]);
   const [isLoading, setIsLoading] = React.useState(true);
+  const [authStatus, setAuthStatus] = React.useState<AuthStatus>('checking');
+  const [authSession, setAuthSession] = React.useState<AuthSession | null>(null);
+  const [loginEmail, setLoginEmail] = React.useState('');
+  const [loginName, setLoginName] = React.useState('');
+  const [isAuthenticating, setIsAuthenticating] = React.useState(false);
   const [searchQuery, setSearchQuery] = React.useState('');
   const [viewMode, setViewMode] = React.useState<ViewMode>('grid');
   const [sortBy, setSortBy] = React.useState<'createdAt' | 'title' | 'site'>('createdAt');
@@ -221,9 +238,16 @@ export default function BookmarkVaultPage() {
     }
   };
 
-  // Fetch all data on mount
-  React.useEffect(() => {
-    void fetchAllData();
+  const resetWorkspaceState = React.useCallback(() => {
+    setBookmarks([]);
+    setCollections([]);
+    setTags([]);
+    setSpaces([]);
+    setSpaceItems([]);
+    setSelectedIds(new Set());
+    setSelectMode(false);
+    setDetailBookmark(null);
+    setEditBookmark(null);
   }, []);
 
   React.useEffect(() => {
@@ -371,7 +395,7 @@ export default function BookmarkVaultPage() {
     const canUseDocumentPip = typeof window !== 'undefined' && 'documentPictureInPicture' in window;
     try {
       if (canUseDocumentPip) {
-        const pipWindow = await (window as Window & {
+        const pipWindow = await (window as unknown as Window & {
           documentPictureInPicture: { requestWindow(options: { width: number; height: number }): Promise<Window> };
         }).documentPictureInPicture.requestWindow({
           width: 420,
@@ -533,12 +557,113 @@ export default function BookmarkVaultPage() {
           : typeof error === 'string'
             ? error
             : 'Error desconocido';
+      if (/authentication required/i.test(message)) {
+        resetWorkspaceState();
+        setAuthStatus('unauthenticated');
+        setAuthSession((previous) => ({
+          authenticated: false,
+          user: null,
+          config: previous?.config || DEFAULT_AUTH_CONFIG,
+        }));
+        setIsLoading(false);
+        return;
+      }
       console.error('Error fetching data:', error);
       toast.error('Error al cargar los datos', {
         description: message.length > 220 ? `${message.slice(0, 220)}...` : message,
       });
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const bootstrapSession = React.useCallback(async () => {
+    setAuthStatus('checking');
+    setIsLoading(true);
+    try {
+      const response = await fetchAuthSession();
+      if (!response.success) {
+        throw new Error(response.error || 'No se pudo verificar la sesión');
+      }
+
+      const nextSession = response.data || {
+        authenticated: false,
+        user: null,
+        config: DEFAULT_AUTH_CONFIG,
+      };
+
+      setAuthSession(nextSession);
+
+      if (nextSession.authenticated && nextSession.user) {
+        setAuthStatus('authenticated');
+        await fetchAllData();
+        return;
+      }
+
+      resetWorkspaceState();
+      setAuthStatus('unauthenticated');
+      setIsLoading(false);
+    } catch (error) {
+      console.error('Error bootstrapping session:', error);
+      resetWorkspaceState();
+      setAuthSession({
+        authenticated: false,
+        user: null,
+        config: DEFAULT_AUTH_CONFIG,
+      });
+      setAuthStatus('unauthenticated');
+      setIsLoading(false);
+      toast.error('No se pudo verificar la sesión');
+    }
+  }, [resetWorkspaceState]);
+
+  React.useEffect(() => {
+    void bootstrapSession();
+  }, [bootstrapSession]);
+
+  const handleLoginSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!loginEmail.trim()) {
+      toast.error('Ingresa un correo para continuar');
+      return;
+    }
+
+    setIsAuthenticating(true);
+    try {
+      const response = await loginWithEmail({
+        email: loginEmail.trim(),
+        name: loginName.trim() || undefined,
+      });
+
+      if (!response.success) {
+        throw new Error(response.error || 'No se pudo iniciar sesión');
+      }
+
+      toast.success('Sesión iniciada');
+      await bootstrapSession();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'No se pudo iniciar sesión';
+      toast.error(message);
+    } finally {
+      setIsAuthenticating(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    try {
+      await logoutSession();
+    } catch (error) {
+      console.error('Error logging out:', error);
+    } finally {
+      resetWorkspaceState();
+      setAuthSession((previous) => ({
+        authenticated: false,
+        user: null,
+        config: previous?.config || DEFAULT_AUTH_CONFIG,
+      }));
+      setAuthStatus('unauthenticated');
+      setIsLoading(false);
+      toast.success('Sesión cerrada');
     }
   };
 
@@ -832,7 +957,8 @@ export default function BookmarkVaultPage() {
       const result = await updateResourceService(editBookmark.id, data);
 
       if (result.success && result.data) {
-        setBookmarks(bookmarks.map((bookmark) => (bookmark.id === editBookmark.id ? result.data : bookmark)));
+        const updatedBookmark = result.data;
+        setBookmarks(bookmarks.map((bookmark) => (bookmark.id === editBookmark.id ? updatedBookmark : bookmark)));
         setEditBookmark(null);
         toast.success('Bookmark actualizado');
       } else {
@@ -923,8 +1049,13 @@ export default function BookmarkVaultPage() {
         throw new Error(result.error || 'Failed to check links');
       }
 
+      const telemetry = result.data;
+      if (!telemetry) {
+        throw new Error('Missing link check data');
+      }
+
       const updates = new Map<string, { httpStatus: number | null; lastChecked: string }>();
-      for (const item of result.data.updated || []) {
+      for (const item of telemetry.updated || []) {
         updates.set(item.id, { httpStatus: item.httpStatus, lastChecked: item.lastChecked });
       }
 
@@ -941,7 +1072,7 @@ export default function BookmarkVaultPage() {
       );
 
       toast.success(
-        `Links revisados: ${result.data.checked}. OK: ${result.data.ok}, posibles rotos: ${result.data.broken}`
+        `Links revisados: ${telemetry.checked}. OK: ${telemetry.ok}, posibles rotos: ${telemetry.broken}`
       );
     } catch (error) {
       console.error('Error checking links:', error);
@@ -1100,7 +1231,8 @@ export default function BookmarkVaultPage() {
       const result = await updateCollectionService(id, { name, color });
 
       if (result.success && result.data) {
-        setCollections(collections.map((collection) => (collection.id === id ? result.data : collection)));
+        const updatedCollection = result.data;
+        setCollections(collections.map((collection) => (collection.id === id ? updatedCollection : collection)));
         toast.success('Colección actualizada');
         return true;
       }
@@ -1287,8 +1419,13 @@ export default function BookmarkVaultPage() {
         throw new Error(result.error);
       }
 
+      if (!result.data) {
+        throw new Error('No se recibio el espacio actualizado');
+      }
+
+      const updatedSpace = result.data;
       setSpaces((current) =>
-        current.map((space) => (space.id === selectedSpaceId ? result.data : space))
+        current.map((space) => (space.id === selectedSpaceId ? updatedSpace : space))
       );
     } catch (error) {
       console.error('Error updating space graph:', error);
@@ -1304,7 +1441,12 @@ export default function BookmarkVaultPage() {
         throw new Error(result.error);
       }
 
-      setSpaceItems((current) => current.map((item) => (item.id === id ? result.data : item)));
+      if (!result.data) {
+        throw new Error('No se recibio el item actualizado');
+      }
+
+      const updatedItem = result.data;
+      setSpaceItems((current) => current.map((item) => (item.id === id ? updatedItem : item)));
     } catch (error) {
       console.error('Error updating space item:', error);
       toast.error('No se pudo actualizar el item del espacio');
@@ -1527,6 +1669,105 @@ export default function BookmarkVaultPage() {
     }
   }, [selectedView, selectedTagId, selectedCollectionId, selectedSpaceId, collections, tags, spaces]);
 
+  if (authStatus !== 'authenticated') {
+    const runtimeConfig = authSession?.config || DEFAULT_AUTH_CONFIG;
+
+    return (
+      <SecretVaultProvider>
+        <div className="min-h-screen bg-[radial-gradient(circle_at_top,_rgba(109,93,246,0.12),_transparent_42%),linear-gradient(180deg,#f8fafc_0%,#eef2ff_100%)] px-6 py-10 text-slate-900">
+          <div className="mx-auto flex min-h-[calc(100vh-5rem)] max-w-5xl items-center justify-center">
+            <div className="grid w-full gap-8 lg:grid-cols-[1.1fr_420px]">
+              <div className="space-y-6">
+                <div className="inline-flex items-center gap-3 rounded-full border border-violet-200 bg-white/80 px-4 py-2 text-sm font-medium text-violet-700 shadow-sm backdrop-blur">
+                  <ShieldCheck className="h-4 w-4" />
+                  Sprint 12 · Acceso explícito y producción
+                </div>
+                <div className="space-y-4">
+                  <h1 className="max-w-2xl text-4xl font-semibold tracking-tight text-slate-950 sm:text-5xl">
+                    Petlacalli ya no debe depender de sesiones implícitas.
+                  </h1>
+                  <p className="max-w-2xl text-base leading-7 text-slate-600 sm:text-lg">
+                    Inicia sesión con tu correo para abrir tu espacio de recursos, sincronizar tu contexto y operar con aislamiento real por usuario.
+                  </p>
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-3">
+                  {[
+                    'Captura recursos, secretos y notas con ownership real',
+                    'Sincroniza solo el contexto del usuario autenticado',
+                    'Prepara el camino para release sin guest implícito',
+                  ].map((item) => (
+                    <div key={item} className="rounded-2xl border border-slate-200 bg-white/85 p-4 text-sm text-slate-600 shadow-sm">
+                      {item}
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <Card className="border-slate-200 bg-white/95 shadow-xl shadow-slate-200/70 backdrop-blur">
+                <CardHeader>
+                  <CardTitle>Acceder al workspace</CardTitle>
+                  <CardDescription>
+                    {authStatus === 'checking'
+                      ? 'Verificando sesión actual...'
+                      : 'Usa el correo autorizado para abrir tu espacio.'}
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-5">
+                  <form className="space-y-4" onSubmit={handleLoginSubmit}>
+                    <div className="space-y-2">
+                      <label className="text-sm font-medium text-slate-700" htmlFor="login-email">
+                        Correo
+                      </label>
+                      <Input
+                        id="login-email"
+                        type="email"
+                        autoComplete="email"
+                        placeholder="tu@equipo.com"
+                        value={loginEmail}
+                        onChange={(event) => setLoginEmail(event.target.value)}
+                        disabled={isAuthenticating || authStatus === 'checking'}
+                      />
+                    </div>
+
+                    <div className="space-y-2">
+                      <label className="text-sm font-medium text-slate-700" htmlFor="login-name">
+                        Nombre opcional
+                      </label>
+                      <Input
+                        id="login-name"
+                        placeholder="Tu nombre"
+                        value={loginName}
+                        onChange={(event) => setLoginName(event.target.value)}
+                        disabled={isAuthenticating || authStatus === 'checking'}
+                      />
+                    </div>
+
+                    <Button
+                      type="submit"
+                      className="w-full bg-linear-to-r from-violet-600 to-cyan-600 text-white hover:from-violet-700 hover:to-cyan-700"
+                      disabled={isAuthenticating || authStatus === 'checking'}
+                    >
+                      {isAuthenticating ? 'Abriendo sesión...' : 'Continuar'}
+                    </Button>
+                  </form>
+
+                  <div className="rounded-2xl border border-slate-200 bg-slate-50/80 p-4 text-sm text-slate-600">
+                    <p className="font-medium text-slate-800">Estado del entorno</p>
+                    <ul className="mt-2 space-y-1">
+                      <li>Allowlist por correo: {runtimeConfig.allowlistConfigured ? 'activa' : 'no configurada'}</li>
+                      <li>Autoregistro: {runtimeConfig.selfSignupEnabled ? 'permitido' : 'restringido'}</li>
+                    </ul>
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
+          </div>
+        </div>
+      </SecretVaultProvider>
+    );
+  }
+
   return (
     <SecretVaultProvider>
     <div className="min-h-screen bg-slate-50 text-slate-900 dark:screen-shell dark:text-white">
@@ -1636,6 +1877,22 @@ export default function BookmarkVaultPage() {
               </Button>
 
               <VaultHardeningDialog />
+
+              {authSession?.user && (
+                <div className="hidden items-center gap-3 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-600 md:flex dark:border-white/10 dark:bg-white/5 dark:text-slate-300">
+                  <span className="max-w-[180px] truncate">{authSession.user.email}</span>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => void handleLogout()}
+                    className="h-auto px-2 py-1 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
+                    title="Cerrar sesión"
+                    aria-label="Cerrar sesión"
+                  >
+                    <LogOut className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
+              )}
 
               {syncConflicts.length > 0 && (
                 <Button

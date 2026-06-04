@@ -28,6 +28,9 @@ export async function POST(request: NextRequest) {
 
     const captureResponse = await fetch(new URL('/api/capture', request.url), {
       method: 'POST',
+      headers: {
+        cookie: request.headers.get('cookie') || '',
+      },
       body: captureForm,
     });
     const captureData = (await captureResponse.json()) as {
