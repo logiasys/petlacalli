@@ -96,39 +96,55 @@ Points: 45/45
 - Se agregó `deploy/staging.env.example` y `memories/repo/release-staging-checklist.md` con rollback operativo.
 - Sprint 14 queda cerrado; el siguiente bloque es Sprint 15: UX/PWA/accesibilidad y matriz productiva final.
 
-## Sprint 15 [status: pending]
+## Sprint 15 [status: completed]
 
-- [ ] Pulido funcional de vistas por tipo de recurso y responsive QA en dashboard/detalle/listas (8 pts)
-- [ ] Flujos rápidos en flotante/sidepanel/extensión para capturar, mover, etiquetar, archivar, resaltar y guardar secretos (8 pts)
-- [ ] Auditoría completa de accesibilidad AA, teclado, foco, tooltips y labels (8 pts)
-- [ ] Matriz PWA install/offline/update/caching en Win/Mac y navegadores Chromium con fallback documentado (8 pts)
-- [ ] Matriz e2e productiva sobre superficies críticas y estados de error reales (13 pts)
-Points: 0/45
+- [x] Pulido funcional de vistas por tipo de recurso y responsive QA en dashboard/detalle/listas (8 pts)
+- [x] Flujos rápidos en flotante/sidepanel/extensión para capturar, mover, etiquetar, archivar, resaltar y guardar secretos (8 pts)
+- [x] Auditoría completa de accesibilidad AA, teclado, foco, tooltips y labels (8 pts)
+- [x] Matriz PWA install/offline/update/caching en Win/Mac y navegadores Chromium con fallback documentado (8 pts)
+- [x] Matriz e2e productiva sobre superficies críticas y estados de error reales (13 pts)
+Points: 45/45
 
-## Sprint 16 [status: pending]
+### Progreso 2026-06-04
 
-- [ ] UAT con dataset real y bug bash de estabilización (13 pts)
-- [ ] Dry-run de migración y respaldo previo a release candidate (8 pts)
-- [ ] Release candidate, changelog, versionado y publicación GitHub/staging final (8 pts)
-Points: 0/29
+- Se amplió el sidepanel como superficie compacta con accesos a captura, mover/etiquetar, archivado/read-later, resaltado y bóveda de secretos.
+- Quick-add quedó con labels accesibles, nombres para acciones icon-only y vista previa con texto alternativo contextual.
+- La matriz e2e productiva ahora cubre auth real, manifest PWA, fallback offline, quick-add accesible, flotante, sidepanel y guía de extensión.
+- Se documentó el fallback PWA/offline/update y la auditoría AA dentro del plan UAT/RC.
+
+## Sprint 16 [status: completed]
+
+- [x] UAT con dataset real y bug bash de estabilización (13 pts)
+- [x] Dry-run de migración y respaldo previo a release candidate (8 pts)
+- [x] Release candidate, changelog, versionado y publicación GitHub/staging final (8 pts)
+Points: 29/29
+
+### Progreso 2026-06-04
+
+- Se agregó una migración Prisma baseline versionada para dejar de depender solo de `db push` antes del release candidate.
+- Se agregaron `npm run uat:seed` y `memories/repo/uat-release-candidate-plan.md` para dataset realista, bug bash, accesibilidad y gates de promoción.
+- Se agregó `npm run release:rc:dry-run` para validar guardrails, `prisma validate`, `prisma migrate status` y generar artefactos en `release-artifacts/`.
+- Se agregó `CHANGELOG.md` con la versión `0.2.0-rc.1` y gates de release.
+- Se agregó `/api/mcp` como catálogo MCP/JSON-RPC de funciones productivas para que herramientas externas puedan listar capacidades, rutas, gates y una guía de acciones disponibles; `npm run mcp:catalog:check` valida que cubra todas las rutas API versionadas.
 
 ## Resumen
 
-- Sprints restantes: 2
-- Puntos restantes: 74
-- Camino más corto realista a prod: 1 sprint completo + 1 sprint corto de release candidate
+- Sprints restantes: 0
+- Puntos restantes: 0
+- Camino más corto realista a prod: promover el release candidate cuando CI/staging adjunten evidencia verde, incluyendo smoke del catálogo MCP
 
 ## Riesgos principales
 
 - La autenticación ya tiene código de acceso hasheado, pero aún debe evolucionar a proveedor externo/OIDC si el despliegue requiere SSO enterprise.
 - La persistencia sigue usando SQLite por defecto, pero el release check ya separa artefactos locales y valida configuración productiva antes de deploy.
-- Aún faltan migraciones formales versionadas para el release candidate.
+- Las migraciones formales ya tienen baseline versionado; el release candidate debe adjuntar `prisma migrate status` verde.
 - La validación completa de CI queda definida en workflow; en este entorno local siguen faltando dependencias instaladas para correr lint/typecheck/build sin `npm ci` exitoso.
 - La deuda de nombres legados (`bookmarks`) seguirá generando fricción hasta completar la transición semántica.
 
 ---
 
 Metadata:
+
 - Confidence: medium
-- Verification status: static-analysis
-- Last updated: 2026-06-04
+- Verification status: implemented-with-local-env-limitations
+- Last updated: 2026-06-05

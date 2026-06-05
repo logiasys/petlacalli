@@ -61,3 +61,6 @@ import
 /db/*.db
 /db/*.db-*
 !/db/.gitkeep
+
+# release dry-run artifacts
+/release-artifacts/

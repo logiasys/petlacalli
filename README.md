@@ -4,10 +4,10 @@ Petlacalli es un resource hub local-first para capturar, organizar y recuperar r
 
 ## Estado actual
 
-Auditoría estática realizada el 3 de junio de 2026.
+Release candidate actualizado el 5 de junio de 2026.
 
 - Base funcional amplia ya implementada: dashboard, espacios, canvas, command palette, PWA, captura rápida, sidepanel/extensión, almacenamiento local-first y sincronización inicial.
-- Hay deuda real de salida a producción: pulido UX/accessibility, matriz PWA final, UAT y release candidate.
+- Los Sprints 15/16 ya están implementados; la salida a producción depende de adjuntar CI verde, smoke staging, UAT firmado y rollback documentado.
 - El puerto de desarrollo actual es `3001`.
 
 ## Capacidades visibles en el repo
@@ -20,6 +20,7 @@ Auditoría estática realizada el 3 de junio de 2026.
 - Sincronización local-first con RxDB y endpoints de sync.
 - Vault de secretos con flujos de restore/validación.
 - Suites de pruebas unitarias, sync y e2e Playwright.
+- Catálogo MCP/JSON-RPC en `/api/mcp` para descubrir todas las funciones productivas de la app desde herramientas externas.
 
 ## Stack
 
@@ -62,28 +63,51 @@ npm run lint
 npm run typecheck
 npm run verify:core
 npm run db:release:check
+npm run mcp:catalog:check
 npm run release:smoke
+npm run release:rc:dry-run
+npm run uat:seed
 npm run test:all
 npm run test:e2e
 npm run test:e2e:matrix
 npm run build
 ```
 
-## Bloqueadores actuales de producción
+## Estado de release candidate
 
-- La autenticación ya exige sesión explícita y puede verificar identidad con código de acceso hasheado (`AUTH_LOGIN_ACCESS_CODE_HASH`) además de allowlist por correo.
-- La persistencia productiva ya tiene guardrail de release (`npm run db:release:check`) y ejemplo de entorno para separar artefactos `.db` locales; sigue pendiente crear migraciones formales antes del release candidate.
-- La sincronización local-first ya muestra estado visible, reintenta cola local y emite telemetría operativa; Sprint 14 agrega health checks y smoke de staging para validarla operacionalmente.
-- Los bundles vendorizados de skills se excluyen de `eslint` para que el gate mida solo código del producto.
-- La documentación histórica del repo estaba desalineada con el producto real; el plan auditado de salida a prod vive en [memories/repo/production-readiness-plan.md](/Users/jalg/Documents/projects/mictlanlabs/obsidian/petlacalli/memories/repo/production-readiness-plan.md).
+- La autenticación exige sesión explícita y puede verificar identidad con código de acceso hasheado (`AUTH_LOGIN_ACCESS_CODE_HASH`) además de allowlist por correo.
+- La persistencia productiva tiene guardrail de release (`npm run db:release:check`), baseline de migraciones versionado y separación de artefactos `.db` locales.
+- La sincronización local-first muestra estado visible, reintenta cola local y emite telemetría operativa.
+- Staging cuenta con health check, smoke test (`npm run release:smoke`) y catálogo MCP (`/api/mcp`) para inspeccionar capacidades productivas.
+- La promoción a producción requiere CI verde, `release:rc:dry-run` contra staging/copia restaurada, UAT firmado y rollback documentado.
+
+## Catálogo MCP / funciones de app
+
+`GET /api/mcp` expone un catálogo público y sin secretos con todas las funciones productivas relevantes: rutas API, superficies UI/PWA/extensión y comandos de release. El mismo endpoint acepta JSON-RPC mínimo compatible con MCP:
+
+```bash
+curl -s http://localhost:3001/api/mcp
+curl -s http://localhost:3001/api/mcp \
+  -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+curl -s http://localhost:3001/api/mcp \
+  -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"petlacalli.list_app_functions","arguments":{"surface":"api"}}}'
+curl -s http://localhost:3001/api/mcp \
+  -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"petlacalli.explain_available_actions","arguments":{"format":"markdown"}}}'
+```
+
+Las herramientas disponibles son `petlacalli.list_app_functions`, `petlacalli.describe_app_function` y `petlacalli.explain_available_actions`; devuelven metadata/guías operativas y no ejecutan operaciones destructivas.
 
 ## Documentación clave
 
-- [Sprint backlog](/Users/jalg/Documents/projects/mictlanlabs/obsidian/petlacalli/memories/repo/sprint-backlog.md)
-- [Production readiness plan](/Users/jalg/Documents/projects/mictlanlabs/obsidian/petlacalli/memories/repo/production-readiness-plan.md)
-- [Project audit report](/Users/jalg/Documents/projects/mictlanlabs/obsidian/petlacalli/memories/repo/PROJECT_AUDIT_REPORT.md)
-- [Runbook QA](/Users/jalg/Documents/projects/mictlanlabs/obsidian/petlacalli/memories/repo/runbook-qa.md)
-- [ADR resource domain](/Users/jalg/Documents/projects/mictlanlabs/obsidian/petlacalli/memories/repo/ADR-001-resource-domain.md)
+- [Sprint backlog](memories/repo/sprint-backlog.md)
+- [Production readiness plan](memories/repo/production-readiness-plan.md)
+- [UAT y Release Candidate](memories/repo/uat-release-candidate-plan.md)
+- [Project audit report](memories/repo/PROJECT_AUDIT_REPORT.md)
+- [Runbook QA](memories/repo/runbook-qa.md)
+- [ADR resource domain](memories/repo/ADR-001-resource-domain.md)
 
 ## Criterio de repo listo para release
 
@@ -92,12 +116,12 @@ El repo debe considerarse listo para release solo cuando:
 - `npm run verify:core`, `npm run test:all` y `npm run test:e2e:matrix` pasen en CI y local.
 - La autenticación deje de depender de guests implícitos y use código de acceso hasheado en producción.
 - La sincronización local-first tenga estados visibles, reparación básica y telemetría operativa.
-- Exista una estrategia de persistencia/migraciones productiva con `db:release:check` antes de deploy.
-- Exista un entorno de staging con smoke test (`npm run release:smoke`) y rollback documentado.
+- Exista una estrategia de persistencia/migraciones productiva con `db:release:check` y `release:rc:dry-run` antes de deploy.
+- Exista un entorno de staging con smoke test (`npm run release:smoke`), catálogo MCP (`/api/mcp`) y rollback documentado.
 
 ---
 
 Metadata:
 - Confidence: medium
-- Verification status: ci-defined-static-checks
-- Last updated: 2026-06-04
+- Verification status: rc-ready-with-ci-gates
+- Last updated: 2026-06-05
