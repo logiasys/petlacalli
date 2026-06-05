@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { db } from '@/lib/db';
-import { applySessionCookie, getOrCreateSessionUser } from '@/lib/session-auth';
+import { applySessionCookie, getAuthErrorResponse, requireSessionUser } from '@/lib/session-auth';
 import { createApiRequestContext, logApiError, logApiInfo, respondJson } from '@/lib/observability';
 import { serializeResourceProperties } from '@/modules/resources/properties';
 import { findOrCreateUserTag } from '@/lib/user-tags';
@@ -400,7 +400,7 @@ async function ensureCollectionPath(
 export async function POST(request: NextRequest) {
   const ctx = createApiRequestContext(request, '/api/import');
   try {
-    const { user, sessionToken } = await getOrCreateSessionUser(request);
+    const { user, sessionToken } = await requireSessionUser(request);
     const formData = await request.formData();
     const file = formData.get('file') as File;
     const source = (formData.get('source') as string) || 'unknown';
@@ -557,6 +557,12 @@ export async function POST(request: NextRequest) {
     logApiInfo(ctx, 'import.success', { imported, skipped, total: normalizedParsed.length, userId: user.id });
     return response;
   } catch (error) {
+    const authError = getAuthErrorResponse(error);
+    if (authError) {
+      logApiError(ctx, 'import.denied', error);
+      return respondJson(ctx, { success: false, error: authError.message }, { status: authError.status });
+    }
+
     logApiError(ctx, 'import.failed', error);
     return respondJson(ctx, { success: false, error: 'Failed to import bookmarks' }, { status: 500 });
   }

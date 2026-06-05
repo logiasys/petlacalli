@@ -24,8 +24,11 @@
     "db:validate": "prisma validate",
     "db:migrate:deploy": "prisma migrate deploy",
     "db:release:check": "node scripts/verify-production-db.mjs && npm run db:validate && npm run db:generate",
-    "verify:release": "npm run db:release:check && npm run verify:core && npm run test:all",
-    "release:smoke": "node scripts/release-smoke.mjs"
+    "verify:release": "npm run mcp:catalog:check && npm run db:release:check && npm run verify:core && npm run test:all",
+    "release:smoke": "node scripts/release-smoke.mjs",
+    "release:rc:dry-run": "node scripts/prepare-release-candidate.mjs",
+    "uat:seed": "node scripts/seed-uat-dataset.mjs",
+    "mcp:catalog:check": "node scripts/verify-mcp-catalog.mjs"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

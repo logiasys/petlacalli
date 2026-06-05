@@ -1,4 +1,8 @@
-const baseUrl = (process.env.PETLACALLI_BASE_URL || process.env.PLAYWRIGHT_BASE_URL || 'http://127.0.0.1:3001').replace(/\/$/, '');
+const baseUrl = (
+  process.env.PETLACALLI_BASE_URL ||
+  process.env.PLAYWRIGHT_BASE_URL ||
+  'http://127.0.0.1:3001'
+).replace(/\/$/, '');
 
 const checks = [
   {
@@ -16,6 +20,32 @@ const checks = [
       const body = await response.json();
       if (body.success !== true || !body.data || typeof body.data.authenticated !== 'boolean') {
         throw new Error('auth session payload shape is invalid');
+      }
+    },
+  },
+
+  {
+    name: 'mcp-function-catalog',
+    path: '/api/mcp',
+    validate: async (response) => {
+      const body = await response.json();
+      if (
+        body.success !== true ||
+        !body.data ||
+        !Array.isArray(body.data.functions)
+      ) {
+        throw new Error('MCP function catalog payload shape is invalid');
+      }
+      const names = body.data.functions.map((item) => item.name);
+      for (const required of ['resources.crud', 'sync.push', 'release.rcDryRun']) {
+        if (!names.includes(required)) throw new Error(`MCP catalog missing ${required}`);
+      }
+      const tools = body.data.tools?.map((item) => item.name) || [];
+      if (!tools.includes('petlacalli.explain_available_actions')) {
+        throw new Error('MCP tools missing petlacalli.explain_available_actions');
+      }
+      if (typeof body.data.actionsGuide !== 'string' || !body.data.actionsGuide.includes('available actions')) {
+        throw new Error('MCP actions guide is missing or invalid');
       }
     },
   },
